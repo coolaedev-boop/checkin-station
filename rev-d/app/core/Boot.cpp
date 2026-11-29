@@ -34,12 +34,14 @@ void Boot::run() {
   Inventory::begin();                 // cached Sheets data: the screens have something to show
   g_percent = 20;
   Photos::preload(photoProgress);     // every photo decoded now, so scans never wait on a JPEG
-  g_percent = 88;
-  Scanner::begin();                   // Bluetooth (ESP32-C6): reconnects to the saved scanner
-  g_percent = 94;
-  Network::begin();                   // Wi-Fi (ESP32-C6)
-  Cloud::begin();                     // Apps Script task, waits for Wi-Fi
   g_percent  = 100;
-  g_finished = true;
+  g_finished = true;                  // the UI opens now; it never waits on the radios
   BESS_LOG("boot", "ready in %lu ms", static_cast<unsigned long>(Platform::millis() - t0));
+
+  // The radios are on the ESP32-C6. If it's slow to answer, the screens already work
+  // and the status icons simply stay grey until it does.
+  Network::begin();                   // Wi-Fi
+  Cloud::begin();                     // Apps Script task, waits for Wi-Fi
+  Scanner::begin();                   // Bluetooth: reconnects to the saved scanner
+  BESS_LOG("boot", "radios started at %lu ms", static_cast<unsigned long>(Platform::millis() - t0));
 }
