@@ -21,19 +21,36 @@ lv_obj_t*   g_checkOut = nullptr;
 ImageFrame  g_frame;
 std::string g_preview;               // barcode shown in the image well
 std::vector<std::string> g_builtRows;   // "barcode|name" per row currently in the list
+std::vector<std::string> g_rowCodes;    // barcode per row currently in the list (child i of g_list)
+int         g_highlight = -1;        // row drawn highlighted right now, -1 if none
 bool        g_rowsBuilt = false;     // false until the first build, so the empty-cart hint appears
 
 void rebuild();
 
 void rebuildLater(void*) { rebuild(); }   // after the tap that asked for it has finished
 
+int rowOf(const std::string& code) {   // which row shows this barcode, -1 if none
+  for (size_t i = 0; i < g_rowCodes.size(); ++i)
+    if (g_rowCodes[i] == code) return static_cast<int>(i);
+  return -1;
+}
+
+void paintRow(int i, bool highlighted) {
+  if (i < 0 || static_cast<uint32_t>(i) >= lv_obj_get_child_count(g_list)) return;
+  lv_obj_set_style_bg_color(lv_obj_get_child(g_list, i), color(highlighted ? NAV_ACTIVE : ROW_RED), 0);
+}
+
 // Highlight the previewed row, show its photo, and set the button. Doesn't delete rows,
-// so it's safe to call from a row's own tap.
+// so it's safe to call from a row's own tap. Only the rows whose highlight changes are
+// restyled (each restyle redraws that row).
 void showPreview() {
   const std::vector<std::string>& cart = Session::cart();
-  for (size_t i = 0; i < cart.size() && i < lv_obj_get_child_count(g_list); ++i)
-    lv_obj_set_style_bg_color(lv_obj_get_child(g_list, static_cast<int32_t>(i)),
-                              color(cart[i] == g_preview ? NAV_ACTIVE : ROW_RED), 0);
+  const int want = g_preview.empty() ? -1 : rowOf(g_preview);
+  if (want != g_highlight) {
+    paintRow(g_highlight, false);
+    paintRow(want, true);
+    g_highlight = want;
+  }
   Item item;
   if (!g_preview.empty()) showItemImage(g_frame, g_preview, Inventory::findItem(g_preview, item));
   else                    clearItemImage(g_frame);
@@ -42,17 +59,23 @@ void showPreview() {
                                             : "Check Out");
 }
 
+bool inCart(const std::string& code) {
+  return std::find(Session::cart().begin(), Session::cart().end(), code) != Session::cart().end();
+}
+
+// Rows know their barcode through g_rowCodes (what was built), not the cart's current order,
+// so a tap between a removal and the rebuild it queued can't act on the wrong item.
 void onRow(lv_event_t* e) {
   const size_t i = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
-  if (i >= Session::cart().size()) return;
-  g_preview = Session::cart()[i];
+  if (i >= g_rowCodes.size() || !inCart(g_rowCodes[i])) return;
+  g_preview = g_rowCodes[i];
   showPreview();
 }
 
 void onRemove(lv_event_t* e) {
   const size_t i = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
-  if (i >= Session::cart().size()) return;
-  const std::string code = Session::cart()[i];
+  if (i >= g_rowCodes.size() || !inCart(g_rowCodes[i])) return;
+  const std::string code = g_rowCodes[i];
   Session::removeFromCart(code);
   if (g_preview == code) g_preview.clear();
   lv_async_call(rebuildLater, nullptr);                     // this pill is inside the row being deleted
@@ -92,12 +115,17 @@ void rebuild() {
     return;
   }
   g_rowsBuilt = true;
-  g_builtRows = wanted;
+  g_builtRows = std::move(wanted);
+  g_rowCodes  = cart;
+  g_highlight = -1;
   lv_obj_clean(g_list);
   for (size_t i = 0; i < cart.size(); ++i) {
     lv_obj_t* row = lv_button_create(g_list);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, CARD_W, ROW_H);
+    const bool highlighted = cart[i] == g_preview;
+    if (highlighted) g_highlight = static_cast<int>(i);
+    lv_obj_set_style_bg_color(row, color(highlighted ? NAV_ACTIVE : ROW_RED), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(row, 1, 0);

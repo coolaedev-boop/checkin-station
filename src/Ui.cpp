@@ -15,11 +15,14 @@
 #include "ui/Screens.h"
 #include "ui/Session.h"
 #include "ui/Theme.h"
+#include <Arduino.h>
 #include <lvgl.h>
 #include <string>
 
 namespace {
 constexpr size_t SCREEN_COUNT = static_cast<size_t>(ScreenId::Count);
+constexpr int      SCANS_PER_PASS = 4;            // scans handled per Ui::update(); the first always runs
+constexpr uint32_t SCAN_BUDGET_MS = 20;           // and no new one starts after this long
 
 lv_obj_t*   g_screens[SCREEN_COUNT] = {};
 ScreenId    g_current  = ScreenId::SignOn;
@@ -190,8 +193,13 @@ void Ui::begin() {
 }
 
 void Ui::update() {
+  // A burst of scans is handled a few per pass, oldest first, so the screen and the touch
+  // panel get a turn in between (one scan can rebuild the cart and load a photo). The rest
+  // wait, in order, in the scanner's queue for the next pass a few ms later.
+  const uint32_t scanStart = millis();
   std::string code;
-  while (Scanner::nextBarcode(code)) handleScan(code);
+  for (int n = 0; n < SCANS_PER_PASS && millis() - scanStart < SCAN_BUDGET_MS && Scanner::nextBarcode(code); ++n)
+    handleScan(code);
 
   if (Session::active() && lv_display_get_inactive_time(nullptr) >= SESSION_IDLE_MS) {
     const std::string why = "Signed out after " + std::to_string(SESSION_IDLE_MS / 60000) +

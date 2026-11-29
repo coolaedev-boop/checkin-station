@@ -29,6 +29,8 @@ struct ScannerStatus {
 };
 
 namespace Scanner {
+  constexpr size_t BARCODE_MAX_LEN = 63;       // longest barcode passed on, in characters
+
   void begin();                                // start Bluetooth; auto-reconnects to the saved scanner
 
   void discover(bool scannersOnly = true);     // search in the background for DISCOVERY_DURATION_MS

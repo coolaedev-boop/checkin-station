@@ -103,7 +103,7 @@ void        setOptionsKeepPick(lv_obj_t* dd, const char* placeholder, const std:
 
 // Small helpers
 void setEnabled(lv_obj_t* obj, bool on);
-void setVisible(lv_obj_t* obj, bool on);
+void setVisible(lv_obj_t* obj, bool on);                    // no-op (no redraw) when already so
 void setTextIfChanged(lv_obj_t* label, const char* text);   // no redraw when nothing changed
 bool fingerDown();                                          // lists wait for this before rebuilding
 std::string itemCount(size_t n);                            // "1 item", "3 items"

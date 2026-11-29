@@ -219,6 +219,9 @@ void setEnabled(lv_obj_t* obj, bool on) {
 }
 
 void setVisible(lv_obj_t* obj, bool on) {
+  // Unchanged: do nothing. LVGL's remove_flag(HIDDEN) redraws the object even when it was
+  // already showing, and callers like showItemImage() run on every refresh.
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) != on) return;
   if (on) lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
   else    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
 }

@@ -5,3 +5,8 @@
 .vscode/ipch
 tools/.cache
 tools/ui-sim/out
+
+include/power_platform.local.h
+
+# macOS
+.DS_Store

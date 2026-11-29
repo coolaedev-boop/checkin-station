@@ -106,6 +106,24 @@ The "revision" numbers are how the screen knows when to redraw without polling e
 
 A scan while nobody is signed on is kept, and shows up on Check In after the next Log In.
 
+## Using the dashboard
+
+Open the dashboard link and sign in with a school account. Editors see five tabs. Everyone else sees Overview and Equipment, read-only.
+
+- **Overview**: what's out, who has it, recent scans and how the station is doing. It refreshes every 10 seconds.
+- **Equipment**: every item with its photo, grouped by category. Click an item to edit its name, description, photo or barcode. **Scan** opens the camera; scan a label to jump to that item, or to add it if it's new. A USB or Bluetooth scanner plugged into the computer works too: scan anywhere on the page.
+- **Add several**: pick a category, optionally a name, description and photo shared by all, then scan or type each barcode. Every barcode starts with `AVTF-`. You type the rest, and nothing is numbered for you. Pasting a column from a spreadsheet fills one row per line, with names if there's a second column.
+- **Select**: tick items (or a whole category) and delete them together. Past check-ins stay in the log.
+- **People**: add students by class, remove them, or **Import a .csv** from a gradebook. The import guesses the class and name columns, and you can change them. It can replace the roster or add to it.
+- **Projects**: add, remove or clear the projects students pick at sign-on.
+- **New year**: archives the log to its own tab, checks everything in, and clears the roster, projects and station health history. You choose which. Equipment stays unless you tick the last box. Then import the new students.
+
+**Categories** come from the barcode: `AVTF-CAM_01` is in CAM, `AVTF-MIC_03` is in MIC. A new code makes a new category by itself. **Name categories** on the Equipment tab gives them friendly names such as "Cameras".
+
+**Saving happens in the background.** Click Save and carry on: the bottom-left corner shows what's still saving, and retries if the connection drops. Don't close the tab while it says "Saving".
+
+**Photos** are shrunk to small squares when you add them and kept in the browser, so after the first visit they appear instantly.
+
 ## What happens when you check something out
 
 1. Each scan goes into the cart (`Session` in `src/ui/Session.cpp`), which only takes items that are in.
@@ -126,8 +144,8 @@ This one holds the data and talks to the ESP32. Its deployment is public, so it 
 1. Signed in to your **personal** Gmail, create a Google Sheet, then open **Extensions → Apps Script**.
 2. Paste `apps-script/station/Code.gs` into `Code.gs`.
 3. At the top, set `TOKEN` and `DASHBOARD_TOKEN` to two **different** long random strings (letters and numbers only).
-4. Select `setup` in the function dropdown and click **Run**. Approve the permissions. This creates the Items, Roster, Projects, Log and Metrics tabs.
-5. Fill in **Roster** (one row per person: Class, Name), **Projects** (one project per row; leave it empty if you don't use projects, and Sign On won't ask) and **Items** (Barcode, Name, Status = `In`, and optionally a Description such as "Camcorder, Canon XA11"). Classes named like `2A` show as a big 2 and a small A, grouped by grade, as in the design.
+4. Select `setup` in the function dropdown and click **Run**. Approve the permissions. This creates the Items, Roster, Projects, Log, Metrics, Photos and Categories tabs.
+5. Fill in the data, either here or later from the dashboard's Equipment, People and Projects tabs (easier). By hand: fill in **Roster** (one row per person: Class, Name), **Projects** (one project per row; leave it empty if you don't use projects, and Sign On won't ask) and **Items** (Barcode, Name, Status = `In`, and optionally a Description such as "Camcorder, Canon XA11"). Classes named like `2A` show as a big 2 and a small A, grouped by grade, as in the design.
 6. **Deploy → New deployment → Web app**. Execute as: *Me*. Who has access: *Anyone*. Copy the URL ending in `/exec`.
 7. Open that URL in a private/incognito window. You should see "This link is for the check-in station", with no sign-in prompt.
 
@@ -136,8 +154,8 @@ This one only serves the dashboard page. Google makes viewers sign in with a sch
 
 1. Signed in to your **school** account, go to [script.google.com](https://script.google.com) → **New project**.
 2. Paste `apps-script/dashboard/Code.gs` into `Code.gs`. Add an HTML file named exactly `Dashboard` and paste `apps-script/dashboard/Dashboard.html` into it.
-3. At the top, set `STATION_URL` to the station script's `/exec` URL and `DASHBOARD_TOKEN` to the same value as in the station script. Replace `STAFF-DOMAIN-HERE` in `DASHBOARD_DOMAINS` with the staff email domain.
-4. Select `testConnection` and click **Run**. Approve the permissions. The log should end with `OK: N items, ...`. If it errors, the message says which link in the chain is broken. An error about permission to call `UrlFetchApp` means the school blocks student scripts from fetching outside data; ask before going further.
+3. At the top, set `STATION_URL` to the station script's `/exec` URL and `DASHBOARD_TOKEN` to the same value as in the station script. Replace `STAFF-DOMAIN-HERE` in `DASHBOARD_DOMAINS` and `EDITOR_DOMAINS` with the staff email domain. Editors can add, change and delete equipment, students and projects. Everyone else sees what's out, read-only. To let a student edit too, put their email in `EDITORS`.
+4. Select `testConnection` and click **Run**. Approve the permissions. The log should show `OK: N items, ...` and then `Editing works: ...`. If it errors, the message says which link in the chain is broken. An error about permission to call `UrlFetchApp` means the school blocks student scripts from fetching outside data; ask before going further.
 5. **Deploy → New deployment → Web app**. Execute as: *Me*. Who has access: *Anyone within* your school. Bookmark that URL; it's the dashboard.
 
 Google only shows the dashboard script a viewer's email when they're in the same Google Workspace as your school account. Staff on a domain in a separate Workspace get the sign-in message instead of the dashboard.
@@ -145,6 +163,8 @@ Google only shows the dashboard script a viewer's email when they're in the same
 After any later edit, go to **Deploy → Manage deployments → ✏️ → Version: New version → Deploy** in the project you changed. Otherwise the old code keeps running.
 
 **Updating from the version without projects?** Paste the new `apps-script/station/Code.gs`, run `setup` again (it adds the Projects tab and the Description and Project columns, and keeps your data), and deploy a new version. Do the same for `Dashboard.html` in the dashboard script to see projects in Recent activity. Old firmware keeps working with the new script, and new firmware with the old one; projects just aren't recorded until both are updated.
+
+**Updating to the dashboard with editing (Equipment, People, Projects, New year tabs)?** Update both scripts. In the station script, paste the new `Code.gs`, run `setup` (it adds the Photos and Categories tabs and keeps your data), and deploy a new version. In the dashboard script, paste the new `Code.gs` and `Dashboard.html`, fill in `EDITOR_DOMAINS`, run `testConnection`, and deploy a new version. The firmware doesn't change.
 
 Student names and who has what are stored in the personal Gmail's Sheet. Check that's OK with whoever the station is for.
 
@@ -155,7 +175,9 @@ Student names and who has what are stored in the personal Gmail's Sheet. Check t
 4. No scanner yet? Type a barcode into the Serial Monitor and press Enter. It acts exactly like a scan.
 
 ### 3. Item images (optional)
-Put 120×120 **baseline** JPEGs in `data/items/`, named by barcode (`data/items/012345678905.jpg`), then run PlatformIO's **Upload Filesystem Image**. Progressive JPEGs won't display. Items with no image say "No photo". Scanning a barcode that isn't in the Sheet shows `data/items/unknown_item.jpg` (or "Unknown item" if that file is missing).
+Easiest: add photos in the dashboard, then click **Photos for the station** on the Equipment tab. It downloads a zip with an `items` folder of ready-made images. Unzip it into `data/`, then run PlatformIO's **Upload Filesystem Image**.
+
+By hand: put 120×120 **baseline** JPEGs in `data/items/`, named by barcode (`data/items/012345678905.jpg`), then run PlatformIO's **Upload Filesystem Image**. Progressive JPEGs won't display. Items with no image say "No photo". Scanning a barcode that isn't in the Sheet shows `data/items/unknown_item.jpg` (or "Unknown item" if that file is missing).
 
 ### 4. Scanner
 1. Put the scanner in **BLE mode**. For the Netum NT-1228BC, scan the "Bluetooth BLE" setup code (and "Clear Pairing Information" if it was paired before).
@@ -184,11 +206,25 @@ HID-mode (keyboard-style) BLE scanners work too; the station detects which kind 
 | `Sheets: server error (HTTP 404)` | Wrong URL, or the deployment was archived | Copy the Station URL again from **Manage deployments** |
 | `Sheets: rejected last request` | Apps Script refused one event as bad data. It's dropped so the queue keeps moving | The Serial Monitor prints the reason |
 | Dashboard says "Couldn't reach the sheet (...)" | The dashboard script can't get data from the station script | Read the message in the parentheses, or run `testConnection()` in the dashboard script |
+| Dashboard says "The station script is an older version" | The dashboard script was updated but the station script wasn't | Paste the new station `Code.gs`, run `setup`, deploy a new version |
+| Dashboard has no Equipment editing buttons | Your email isn't an editor | Add your domain to `EDITOR_DOMAINS` or your email to `EDITORS`, then deploy a new version |
+| **Scan** says the camera is blocked | The browser or the school blocks camera access | Allow the camera in the address bar, or use **Use a photo instead**, or a USB scanner |
 | Barcodes lose leading zeros in the Sheet | Column formatted as numbers | Run `setup()` again, or format column A of Items as Plain text |
 | Scanner never shows up in Bluetooth Options | Scanner in HID Classic or SPP mode | Switch it to BLE mode, or tick "Show all Bluetooth Devices" to look for it |
 | Settings asks for a PIN nobody knows | It's `SETTINGS_PIN` in `config.h` (`000000` out of the box) | Change it there and re-flash |
 | Project says "No projects in the Sheet" | The Projects tab is missing or empty, or the station script is the older version | Run `setup` in the station script, add projects, deploy a new version, then tap **Force Sync** |
 | Sign On has no class chips | The Roster tab is empty, or the station hasn't synced yet | Fill in Roster, then tap the status icons → PIN → **Force Sync** |
+
+## Handing it over
+
+Everything runs on the accounts of whoever set it up. When that person leaves, their school account (and the dashboard on it) stops working. Before graduating:
+
+1. **Sheet and station script:** make a copy of the Google Sheet into the teacher's Google account (File > Make a copy; the script comes with it). Open its Apps Script, deploy it as a web app as in step 1a, and put the new `/exec` URL in `include/config.h` and in the dashboard script. Re-flash the station.
+2. **Dashboard script:** the teacher creates it on their school account as in step 1b, with `STATION_URL` pointing at the new station script.
+3. Run `testConnection` in the dashboard script and check a scan reaches the new Sheet.
+4. Give the teacher the Settings PIN, the two tokens, and this README.
+
+After that, everything day to day happens in the dashboard. Nobody needs to edit code or the Sheet.
 
 ## Where to change common things
 
@@ -202,6 +238,8 @@ HID-mode (keyboard-style) BLE scanners work too; the station detects which kind 
 - **What gets logged in Sheets**: `recordEvent_()` in `apps-script/station/Code.gs`
 - **What the dashboard shows**: `dashboardData_()` in `apps-script/station/Code.gs`
 - **Who can open the dashboard**: `DASHBOARD_DOMAINS` in `apps-script/dashboard/Code.gs`
+- **Who can edit in the dashboard**: `EDITOR_DOMAINS` and `EDITORS` in `apps-script/dashboard/Code.gs`
+- **Barcode prefix and built-in category names**: `PREFIX` and `DEFAULT_LABELS` at the top of the script in `apps-script/dashboard/Dashboard.html`
 - **Dashboard look**: the CSS variables at the top of `apps-script/dashboard/Dashboard.html`. Set `RIV_URL` there to add a Rive animation
 
 ## Trying the screens on a PC
@@ -217,3 +255,8 @@ It needs MinGW (`g++` and `mingw32-make`) and downloads LVGL and ArduinoJson (th
 ## Built and checked against
 
 ESP32 Arduino core 2.0.17 (PlatformIO `espressif32@7.1.3`), NimBLE-Arduino 2.5.1, LVGL 9.2.2, LovyanGFX 1.2.31, ArduinoJson 7.4.3, compiled for ESP32-S3 with OPI PSRAM and C++17. All pinned to exact versions in `platformio.ini`. The screens use the Lexend font (SIL Open Font License) and Iconoir icons (MIT), built into the firmware.
+
+
+## Microsoft Power Platform migration
+
+The Power Pages, Power Automate and Excel Office Scripts migration is in [power-platform/README.md](power-platform/README.md). Start with [the setup guide](power-platform/SETUP.md) to create the Microsoft resources. The existing Google implementation remains available until cutover.

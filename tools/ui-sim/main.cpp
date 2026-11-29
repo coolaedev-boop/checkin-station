@@ -5,7 +5,9 @@
 #include "Inventory.h"
 #include "Ui.h"
 #include "config.h"
+#include "ui/Screens.h"
 #include "ui/Session.h"
+#include "ui/Theme.h"
 #include <lvgl.h>
 #include <stdio.h>
 #include <string.h>
@@ -179,6 +181,50 @@ void typePin(const char* digits) {
   for (const char* d = digits; *d; ++d) tap(std::string(1, *d));
 }
 
+// Redraw requests LVGL accepted (visible areas only), counted while g_countInvalidations is on.
+bool g_countInvalidations = false;
+int  g_invalidations = 0;
+long g_invalidPixels = 0;                            // summed before LVGL merges overlapping areas
+void onInvalidate(lv_event_t* e) {
+  if (!g_countInvalidations) return;
+  ++g_invalidations;
+  if (const lv_area_t* a = static_cast<const lv_area_t*>(lv_event_get_param(e))) g_invalidPixels += lv_area_get_size(a);
+}
+
+lv_obj_t* rowOf(const std::string& text) {          // the clickable row/button around a label
+  lv_obj_t* l = label(text);
+  return l ? clickableOf(l) : nullptr;
+}
+
+bool bgIs(lv_obj_t* o, uint32_t hex) {
+  return o && lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), lv_color_hex(hex));
+}
+
+std::vector<lv_obj_t*> childrenOf(lv_obj_t* o) {
+  std::vector<lv_obj_t*> v;
+  for (uint32_t i = 0; o && i < lv_obj_get_child_count(o); ++i) v.push_back(lv_obj_get_child(o, i));
+  return v;
+}
+
+void centerOf(lv_obj_t* o, int& x, int& y) {
+  lv_obj_update_layout(o);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  x = (a.x1 + a.x2) / 2;
+  y = (a.y1 + a.y2) / 2;
+}
+
+void press(lv_obj_t* o) {                            // finger down on it, and held
+  centerOf(o, g_x, g_y);
+  g_down = true;
+  run(60);
+}
+
+void release() {
+  g_down = false;
+  run(120);
+}
+
 int eventsLike(const std::string& prefix) {
   int n = 0;
   for (const std::string& e : sim::events) n += e.rfind(prefix, 0) == 0;
@@ -210,6 +256,7 @@ int main(int argc, char** argv) {
   lv_indev_t* touch = lv_indev_create();
   lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(touch, readCb);
+  lv_display_add_event_cb(disp, onInvalidate, LV_EVENT_INVALIDATE_AREA, nullptr);
 
   Inventory::begin();
   expect(Inventory::applySnapshot(SNAPSHOT), "test Sheet snapshot parses");
@@ -398,6 +445,162 @@ int main(int argc, char** argv) {
   auto dds2 = visibleDropdowns();
   expect(dds2.size() == 2, "Sign On is back");
   pick(dds2[0], "Zed");                              // only there if Sign On refreshed on show
+
+  // ---- Scan bursts: a few per pass, in order, the screen gets a turn in between ------------
+  pick(dds2[1], "Morning Show");
+  tap("Log In");
+  expect(Session::active() && Session::who().name == "Zed", "Zed signed on");
+  const std::vector<std::string> burst = {"100005", "100003", "100001", "100004", "100002"};
+  int popped = sim::scansPopped;
+  for (const std::string& c : burst) sim::scans.push_back(c);
+  Ui::update();
+  expect(sim::scansPopped - popped == 4 && sim::scans.size() == 1, "burst of 5 scans: 4 handled this pass, 1 waits");
+  lv_timer_handler();                                // LVGL runs between the two passes
+  Ui::update();
+  expect(sim::scans.empty() && Session::returns() == burst, "the 5th on the next pass; all in scan order");
+  expect(lv_display_get_inactive_time(nullptr) == 0, "scans still count as activity");
+  popped = sim::scansPopped;
+  sim::msPerScan = 25;                               // each scan takes longer than the 20 ms budget
+  for (int i = 0; i < 3; ++i) sim::scans.push_back("100001");
+  Ui::update();
+  expect(sim::scansPopped - popped == 1 && sim::scans.size() == 2, "slow scans: one per pass");
+  sim::msPerScan = 0;
+  run(50);
+  expect(sim::scans.empty(), "the slow ones drain over the next passes");
+
+  // ---- Check Out rows: highlight moves without restyling every row ---------------------------
+  Inventory::checkIn("100004", "4A", "Zed", "");     // so four items can go in the cart
+  Inventory::checkIn("100005", "4A", "Zed", "");
+  Inventory::checkIn("100003", "4A", "Zed", "");
+  run(50);
+  tap("Check Into Cart");
+  for (const char* c : {"100001", "100003", "100004", "100005"}) scan(c);
+  expect(Session::cart().size() == 4, "four items in the cart");
+  tap("Items:");
+  lv_obj_t* camera = rowOf("Canon XA11 Camera");
+  lv_obj_t* cartList = camera ? lv_obj_get_parent(camera) : nullptr;
+  std::vector<lv_obj_t*> rows = childrenOf(cartList);
+  auto highlighted = [&]() {                         // index of the one NAV_ACTIVE row; -2 if not exactly one
+    int at = -1, n = 0;
+    for (size_t i = 0; i < rows.size(); ++i)
+      if (bgIs(rows[i], Theme::NAV_ACTIVE)) { at = static_cast<int>(i); ++n; }
+      else if (!bgIs(rows[i], Theme::ROW_RED)) return -3;
+    return n <= 1 ? at : -2;
+  };
+  expect(rows.size() == 4 && highlighted() == -1, "Check Out from Check In: four row-red rows, none highlighted yet");
+  tap("Manfrotto Tripod");
+  expect(childrenOf(cartList) == rows && highlighted() == 1, "tapping a row moves the highlight, rows kept");
+  g_invalidations = 0;
+  g_countInvalidations = true;
+  CheckOutScreen::refresh();                         // nothing changed
+  g_countInvalidations = false;
+  expect(g_invalidations == 0, "an unchanged refresh redraws nothing (was every row + the photo)");
+  g_invalidations = 0;
+  g_invalidPixels = 0;
+  g_countInvalidations = true;
+  tap("Zoom H5 Recorder");
+  g_countInvalidations = false;
+  printf("      a row tap asked for %d redraw area(s), %ld px before merging\n", g_invalidations, g_invalidPixels);
+  expect(g_invalidPixels < 61359, "a row tap redraws less than before (HEAD: 15 areas, 61,359 px)");
+  expect(highlighted() == 2, "highlight on Zoom H5 Recorder");
+  lv_obj_scroll_to_y(cartList, LV_COORD_MAX, LV_ANIM_OFF);
+  const int32_t cartScroll = lv_obj_get_scroll_y(cartList);
+  CheckOutScreen::refresh();
+  CheckOutScreen::onShow();
+  expect(cartScroll > 0 && lv_obj_get_scroll_y(cartList) == cartScroll && childrenOf(cartList) == rows,
+         "unchanged refresh / onShow keep the rows and the scroll position");
+  lv_obj_scroll_to_y(cartList, 0, LV_ANIM_OFF);
+  press(rows[0]);
+  release();
+  expect(highlighted() == 0, "tapping the first row highlights it");
+  lv_obj_t* removeTripod = lv_obj_get_child(rows[1], 1);   // row: name label, Remove pill
+  centerOf(removeTripod, g_x, g_y);
+  tapAt(g_x, g_y);
+  run(50);
+  rows = childrenOf(cartList);
+  expect(Session::cart().size() == 3 && !shown("Manfrotto Tripod") && rows.size() == 3,
+         "Remove on another row: it goes, rows rebuilt");
+  expect(highlighted() == 0 && bgIs(rowOf("Canon XA11 Camera"), Theme::NAV_ACTIVE),
+         "after the rebuild the highlight is on the previewed row only");
+  centerOf(lv_obj_get_child(rows[0], 1), g_x, g_y);  // remove the highlighted one
+  tapAt(g_x, g_y);
+  run(50);
+  rows = childrenOf(cartList);
+  expect(Session::cart().size() == 2 && highlighted() == -1, "removing the previewed item clears the highlight");
+  tap("Zoom H5 Recorder");
+  expect(highlighted() == 0, "a new tap highlights again after the rebuild");
+
+  // ---- Bluetooth: new results never remap a row under a finger -------------------------------
+  tap("Settings");
+  typePin(SETTINGS_PIN);
+  tap("Bluetooth Options");
+  run(100);
+  lv_obj_t* btList = rowOf("BarCode Scanner BLE") ? lv_obj_get_parent(rowOf("BarCode Scanner BLE")) : nullptr;
+  std::vector<lv_obj_t*> btRows = childrenOf(btList);
+  expect(btRows.size() == 3 && shown("NT-1228BC  " LV_SYMBOL_OK) && !shown("NT-1228BC"),
+         "Bluetooth: saved scanner first, and not listed again as found");
+  sim::found[1] = {"BarCode Scanner Pro", "aa:bb:cc:dd:ee:02", 0, -55};   // same devices, new name + RSSI
+  ++sim::foundRev;
+  run(100);
+  expect(shown("BarCode Scanner Pro") && shown("-55 dBm") && childrenOf(btList) == btRows,
+         "same devices, new name/RSSI: updated in place, rows kept");
+  press(rowOf("Inateck BCST-70"));
+  sim::found[2].rssi = -60;                          // a search lands mid-press, same devices
+  ++sim::foundRev;
+  run(60);
+  expect(shown("-60 dBm") && childrenOf(btList) == btRows, "RSSI updates while a finger is down, rows kept");
+  release();
+  expect(sim::connectedTo == "aa:bb:cc:dd:ee:03", "and the tap connects to the device it was on");
+  press(rowOf("BarCode Scanner Pro"));
+  sim::found = {{"Inateck BCST-70", "aa:bb:cc:dd:ee:03", 0, -50}, {"Zebra DS2278", "aa:bb:cc:dd:ee:04", 0, -52},
+                {"BarCode Scanner Pro", "aa:bb:cc:dd:ee:02", 0, -70}, {"NT-1228BC", "aa:bb:cc:dd:ee:01", 0, -40}};
+  ++sim::foundRev;                                   // reordered + a new device, mid-press
+  run(1100);                                         // a tick passes too, finger still down
+  expect(childrenOf(btList) == btRows && !shown("Zebra DS2278"), "reordered results wait while the finger is down");
+  release();
+  expect(sim::connectedTo == "aa:bb:cc:dd:ee:02", "the held row still connects to its own device");
+  run(1100);                                         // next tick, finger up: applied
+  btRows = childrenOf(btList);
+  expect(btRows.size() == 4 && shown("Zebra DS2278") && shown("-70 dBm") &&
+             std::string(lv_label_get_text(lv_obj_get_child(btRows[1], 0))) == "Inateck BCST-70",
+         "after release the new order is shown");
+  tap("Zebra DS2278");
+  expect(sim::connectedTo == "aa:bb:cc:dd:ee:04", "rebuilt rows connect to the right devices");
+  lv_obj_scroll_to_y(btList, 20, LV_ANIM_OFF);
+  sim::scannerStatus.state = ScannerState::Connecting;
+  run(1100);
+  expect(shown("Connecting...") && childrenOf(btList) == btRows && lv_obj_get_scroll_y(btList) == 20,
+         "status change: relabelled in place, scroll kept");
+  sim::scannerStatus.state = ScannerState::Connected;
+  sim::found.push_back({"Honeywell Voyager", "aa:bb:cc:dd:ee:05", 0, -80});
+  ++sim::foundRev;
+  run(100);
+  expect(shown("Honeywell Voyager") && childrenOf(btList).size() == 5 && lv_obj_get_scroll_y(btList) == 20,
+         "a new device rebuilds the list at the same scroll position");
+  const std::vector<ScannerInfo> keepFound = sim::found;
+  sim::found.clear();
+  sim::scannerStatus.hasSavedDevice = false;
+  ++sim::foundRev;
+  run(100);
+  expect(shown("Tap Scan to look for scanners") && childrenOf(btList).size() == 1, "nothing saved or found: the hint");
+  sim::scannerStatus.hasSavedDevice = true;
+  sim::found = keepFound;
+  ++sim::foundRev;
+  run(100);
+  expect(childrenOf(btList).size() == 5, "and the rows come back");
+  tap("Back");
+
+  // ---- A scan before sign-on is still held (the last one wins) ------------------------------
+  Nav::signOut(nullptr);
+  sim::scans.push_back("100001");
+  sim::scans.push_back("100003");
+  run(100);
+  expect(shown("Sign On") && somewhere("Sign on first"), "scans while signed out: held, Sign On asks first");
+  tap("2");
+  pick(visibleDropdowns()[0], "Ava");
+  pick(visibleDropdowns()[1], "Yearbook");
+  tap("Log In");
+  expect(Session::returns() == std::vector<std::string>{"100003"}, "after sign-on the last held scan is queued");
 
   lv_mem_monitor_t mem;                            // LVGL heap: 1 MB of PSRAM on the board
   lv_mem_monitor(&mem);

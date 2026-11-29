@@ -8,7 +8,7 @@
 #include <mutex>
 
 namespace {
-constexpr size_t BARCODE_MAX = 64;
+constexpr size_t BARCODE_MAX = Scanner::BARCODE_MAX_LEN + 1;   // queue item size, with the terminator
 
 // ---- Shared state (guarded by g_mutex) ------------------------------------------
 enum class CmdType : uint8_t { Discover, Connect, Forget };

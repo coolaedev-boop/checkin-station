@@ -3,6 +3,8 @@
 #include "Network.h"
 #include "Telemetry.h"
 #include "config.h"
+#include "power_platform.h"
+#include <esp_system.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
@@ -15,7 +17,7 @@
 
 namespace {
 constexpr size_t   MAX_PENDING        = 200;     // oldest events drop past this (about 40 KB)
-constexpr uint32_t HTTP_TIMEOUT_MS    = 15000;
+constexpr uint32_t HTTP_TIMEOUT_MS    = STATION_POWER_PLATFORM ? 60000 : 15000;
 constexpr uint32_t SYNC_FAIL_RETRY_MS = 30000;   // wait after a failed sync
 constexpr uint32_t METRICS_BUSY_INTERVAL_MS = 5 * 60 * 1000;   // telemetry pace while events are queued
 
@@ -50,7 +52,11 @@ const char* COLLECTED_HEADERS[] = {"Content-Type"};
 HopResult hop(const char* method, const String& url, const String& body, bool followRedirects) {
   HopResult r;
   WiFiClientSecure client;
-  client.setInsecure();                          // skips certificate check; fine for this project
+#if STATION_POWER_PLATFORM
+  client.setCACert(POWER_AUTOMATE_ROOT_CA);
+#else
+  client.setInsecure();                          // existing Google transport
+#endif
   HTTPClient http;
   http.setFollowRedirects(followRedirects ? HTTPC_STRICT_FOLLOW_REDIRECTS : HTTPC_DISABLE_FOLLOW_REDIRECTS);
   http.setTimeout(HTTP_TIMEOUT_MS);
@@ -83,10 +89,14 @@ CloudLink classifyJson(const String& body) {
   JsonDocument filter;
   filter["ok"]    = true;
   filter["error"] = true;
+  filter["code"] = true;
   JsonDocument doc;
   if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) return CloudLink::ServerError;  // cut off mid-reply
   if (!doc["ok"].is<bool>()) return CloudLink::ServerError;              // not one of our replies
   if (doc["ok"].as<bool>()) return CloudLink::Ok;
+  const char* code = doc["code"] | "";
+  if (strcmp(code, "capacity") == 0 || strcmp(code, "retry") == 0 || strcmp(code, "busy") == 0)
+    return CloudLink::ServerError;  // retain the queued event until service recovers
   const char* error = doc["error"] | "";
   return strcmp(error, "forbidden") == 0 ? CloudLink::BadToken : CloudLink::Rejected;
 }
@@ -105,7 +115,23 @@ ScriptReply classifyFinal(HopResult h) {          // a reply that isn't a redire
   return r;
 }
 
+const char* cloudUrl() { return STATION_POWER_PLATFORM ? POWER_AUTOMATE_URL : SCRIPT_URL; }
+const char* cloudToken() { return STATION_POWER_PLATFORM ? POWER_AUTOMATE_DEVICE_TOKEN : API_TOKEN; }
+String newRequestId() {
+  char id[33];
+  snprintf(id, sizeof(id), "%08lx%08lx%08lx%08lx", static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()));
+  return String(id);
+}
+
 ScriptReply callScript(const char* method, const String& url, const String& body) {
+#if STATION_POWER_PLATFORM
+  // Signed flow URLs already have query parameters. Send every operation as POST;
+  // never append ?action=, follow redirects with a credential, or accept cleartext.
+  if (!url.startsWith("https://")) return ScriptReply{CloudLink::ServerError, 0, ""};
+  return classifyFinal(hop("POST", url, body, false));
+#else
   const HopResult first = hop(method, url, body, false);
   if (!isRedirect(first.code)) return classifyFinal(first);
 
@@ -116,6 +142,7 @@ ScriptReply callScript(const char* method, const String& url, const String& body
   r.httpCode = first.code;
   r.link     = isSignInUrl(first.location) ? CloudLink::SignInWall : CloudLink::WebPage;
   return r;
+#endif
 }
 
 void setReply(const ScriptReply& reply) {
@@ -127,7 +154,7 @@ void setReply(const ScriptReply& reply) {
     g_status.link         = reply.link;
   }
   if (reply.link != before)
-    Serial.printf("[cloud] Sheets: %s (HTTP %d)\n", Cloud::linkText(reply.link), reply.httpCode);
+    Serial.printf("[cloud] backend: %s (HTTP %d)\n", Cloud::linkText(reply.link), reply.httpCode);
 }
 
 // ---- Work items ----------------------------------------------------------------
@@ -155,7 +182,17 @@ enum class SyncResult : uint8_t { Applied, Deferred, Failed };
 
 SyncResult pullSnapshot() {
   const uint32_t    seqBefore = g_eventSeq.load();
-  const ScriptReply reply     = callScript("GET", String(SCRIPT_URL) + "?action=snapshot&token=" + API_TOKEN, "");
+#if STATION_POWER_PLATFORM
+  JsonDocument request;
+  request["type"] = "snapshot";
+  request["token"] = cloudToken();
+  request["device"] = Telemetry::deviceId();
+  String body;
+  serializeJson(request, body);
+  const ScriptReply reply = callScript("POST", cloudUrl(), body);
+#else
+  const ScriptReply reply = callScript("GET", String(SCRIPT_URL) + "?action=snapshot&token=" + API_TOKEN, "");
+#endif
   setReply(reply);
   if (reply.link != CloudLink::Ok) {
     Serial.printf("[cloud] sync failed: %s (HTTP %d)\n", Cloud::linkText(reply.link), reply.httpCode);
@@ -184,8 +221,9 @@ SyncResult pullSnapshot() {
 void pushMetrics() {
   const SystemMetrics m = Telemetry::read();
   JsonDocument doc;
-  doc["token"]          = API_TOKEN;
+  doc["token"]          = cloudToken();
   doc["type"]           = "metrics";
+  doc["requestId"]      = newRequestId();
   doc["device"]         = Telemetry::deviceId();
   doc["uptime_s"]       = m.uptimeSec;
   doc["heap_free"]      = m.heapFree;
@@ -204,7 +242,7 @@ void pushMetrics() {
   }
   String body;
   serializeJson(doc, body);
-  setReply(callScript("POST", SCRIPT_URL, body));
+  setReply(callScript("POST", cloudUrl(), body));
 }
 
 // ---- The background task ------------------------------------------------------
@@ -233,6 +271,11 @@ void netTask(void*) {
       configTime(0, 0, "pool.ntp.org", "time.google.com");
       timeConfigured = true;
     }
+    if (STATION_POWER_PLATFORM && time(nullptr) < 1700000000) {
+      // TLS validation needs a real clock; fail closed until NTP has synced.
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
 
     // 2) Upload queued events first, oldest first, one per pass.
     //    An event only leaves the queue once Sheets confirms it (or rejects it for good).
@@ -241,14 +284,14 @@ void netTask(void*) {
     String body;
     const bool hasPending = uploadDue ? peekPending(body) : !queueEmpty();
     if (hasPending && uploadDue) {
-      const ScriptReply reply = callScript("POST", SCRIPT_URL, body);
+      const ScriptReply reply = callScript("POST", cloudUrl(), body);
       setReply(reply);
       uploadFrom = millis();
       if (reply.link == CloudLink::Ok) {
         popPending(body);
         uploadWaitMs = 0;
       } else if (reply.link == CloudLink::Rejected) {   // retrying can't fix bad data; don't block the queue
-        Serial.printf("[cloud] Sheets rejected an event, dropping it: %s\n", reply.body.c_str());
+        Serial.printf("[cloud] backend rejected an event (HTTP %d)\n", reply.httpCode);
         popPending(body);
         uploadWaitMs = 0;
       } else if (isSetupProblem(reply.link)) {           // keep it; retry slowly until someone fixes setup
@@ -273,7 +316,7 @@ void netTask(void*) {
     const uint32_t metricsDueMs = hasPending ? std::max(metricsWaitMs, METRICS_BUSY_INTERVAL_MS) : metricsWaitMs;
     if (elapsed(millis(), metricsFrom, metricsDueMs)) {
       metricsFrom   = millis();
-      metricsWaitMs = METRICS_INTERVAL_MS;
+      metricsWaitMs = STATION_POWER_PLATFORM ? 5 * 60 * 1000 : METRICS_INTERVAL_MS;
       pushMetrics();
     }
 
@@ -290,8 +333,9 @@ void Cloud::begin() {                            // call after Network::begin()
 void Cloud::sendEvent(const char* action, const std::string& barcode,
                       const std::string& className, const std::string& person, const std::string& project) {
   JsonDocument doc;
-  doc["token"]   = API_TOKEN;
+  doc["token"]   = cloudToken();
   doc["type"]    = "event";
+  doc["requestId"] = newRequestId();  // created once; retained in the queued body for every retry
   doc["action"]  = action;
   doc["barcode"] = barcode;
   doc["class"]   = className;
@@ -328,7 +372,7 @@ const char* Cloud::linkText(CloudLink link) {
     case CloudLink::Unknown:     return "not contacted yet";
     case CloudLink::Ok:          return "OK";
     case CloudLink::NetError:    return "can't connect";
-    case CloudLink::SignInWall:  return "needs public deployment";
+    case CloudLink::SignInWall:  return STATION_POWER_PLATFORM ? "flow authentication failed" : "needs public deployment";
     case CloudLink::WebPage:     return "got a web page (Wi-Fi login?)";
     case CloudLink::BadToken:    return "wrong API token";
     case CloudLink::Rejected:    return "rejected last request";
