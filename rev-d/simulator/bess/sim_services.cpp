@@ -1,0 +1,104 @@
+// Simulator stand-ins for the device services: deterministic, no radios, no network.
+// The app code above them (core/ and ui/) is exactly what runs on the P4.
+#include "Cloud.h"
+#include "Device.h"
+#include "Network.h"
+#include "Photos.h"
+#include "Platform.h"
+#include "Scanner.h"
+#include "sim.h"
+#include <deque>
+#include <mutex>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+
+// ---- Platform ------------------------------------------------------------------------
+namespace Sim {
+std::atomic<uint32_t> now{0};
+std::string           dataDir = "build/bess/data";
+}
+
+uint32_t    Platform::millis() { return Sim::now.load(); }
+const char* Platform::dataDir() { return Sim::dataDir.c_str(); }
+void*       Platform::allocLarge(size_t bytes) { return malloc(bytes); }
+void        Platform::freeLarge(void* p) { free(p); }
+void        Platform::log(const char* tag, const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  fprintf(stderr, "[%s] ", tag);
+  vfprintf(stderr, fmt, ap);
+  fputc('\n', stderr);
+  va_end(ap);
+}
+
+// ---- Device ----------------------------------------------------------------------------
+void Telemetry::begin() {}
+SystemMetrics Telemetry::read() {
+  return {Platform::millis() / 1000 + 7980, 412 * 1024, 371 * 1024, 300 * 1024, 768 * 1024,
+          27 * 1024 * 1024, 32 * 1024 * 1024, 37.0f, -49, 400, "power_on"};
+}
+const char* Telemetry::deviceId() { return "SIM000000001"; }
+
+void Power::begin() {}
+int  Power::batteryPercent() { return 82; }
+void Power::setBacklight(int percent) { Sim::backlight = percent; }
+
+void Haptics::begin() {}
+bool Haptics::present() { return true; }
+void Haptics::play(Effect e) { ++Sim::haptics[static_cast<int>(e)]; }
+
+// ---- Cloud: records what would be uploaded --------------------------------------------
+void Cloud::begin() {}
+void Cloud::sendEvent(const char* action, const std::string& barcode, const std::string& cls,
+                      const std::string& person, const std::string& project) {
+  Sim::events.push_back(std::string(action) + " " + barcode + " " + cls + "/" + person + "/" + project);
+}
+void Cloud::createProject(const std::string& name, const std::string& cls, const std::string& by) {
+  Sim::events.push_back("project " + name + " " + cls + " " + by);
+}
+void        Cloud::requestSync() {}
+CloudStatus Cloud::status() { return {true, -49, 200, CloudLink::Ok, 0, 75, 0}; }
+const char* Cloud::linkText(CloudLink) { return "OK"; }
+
+// ---- Network ------------------------------------------------------------------------------
+void Network::begin() {}
+void Network::scan() {}
+std::vector<WifiNetwork> Network::networks() {
+  return {{"School-Staff", -49, WifiSecurity::Password},
+          {"School-Guest", -58, WifiSecurity::Open},
+          {"Library", -71, WifiSecurity::Enterprise}};
+}
+uint32_t      Network::networksRevision() { return 1; }
+void          Network::join(const std::string&, const std::string&) {}
+void          Network::forget() {}
+bool          Network::connected() { return true; }
+NetworkStatus Network::status() {
+  return {NetworkState::Connected, "School-Staff", -49, false, true, JoinResult::None, ""};
+}
+
+// ---- Scanner: scans come from Sim::scan() -----------------------------------------------
+namespace {
+std::mutex              g_mutex;
+std::deque<std::string> g_scans;
+}
+void Scanner::begin() {}
+void Scanner::discover(bool) {}
+std::vector<ScannerInfo> Scanner::found() {
+  return {{"NETUM NT-1228BC", "aa:bb:cc:dd:ee:01", 0, -52}, {"Barcode Scanner HID", "aa:bb:cc:dd:ee:02", 0, -67}};
+}
+uint32_t Scanner::foundRevision() { return 1; }
+void     Scanner::connect(const ScannerInfo&) {}
+void     Scanner::forget() {}
+bool     Scanner::nextBarcode(std::string& out) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_scans.empty()) return false;
+  out = g_scans.front();
+  g_scans.pop_front();
+  return true;
+}
+void Scanner::simulateScan(const std::string& code) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_scans.push_back(code);
+}
+ScannerStatus Scanner::status() { return {ScannerState::Connected, "NETUM NT-1228BC", "aa:bb:cc:dd:ee:01", true}; }

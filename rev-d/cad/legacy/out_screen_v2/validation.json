@@ -1,0 +1,109 @@
+{
+  "macro_version": "2.0",
+  "overall_mm": [
+    158.95,
+    85.7,
+    19.3
+  ],
+  "depth_drivers_mm": {
+    "battery_stack": 19.3,
+    "header_stack": 16.2,
+    "speaker_stack": 10.8,
+    "rear_header_pocket": false
+  },
+  "parts": {
+    "Front_housing": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 25.68,
+      "bbox_mm": [
+        158.95,
+        85.7,
+        15.8
+      ]
+    },
+    "Rear_cover": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 27.27,
+      "bbox_mm": [
+        158.95,
+        85.7,
+        13.6
+      ]
+    }
+  },
+  "part_overlaps_mm3": {
+    "Front_housing / Rear_cover": 0.0
+  },
+  "part_vs_reference_mm3": {},
+  "reference_conflicts_mm3": {
+    "Battery_with_swell / PCB_backside_parts": 0.0,
+    "Battery_with_swell / GPIO_header": 0.0,
+    "Battery_with_swell / POWER_button": 0.0,
+    "Battery_with_swell / C6_antenna_keepout": 0.0,
+    "Speaker / C6_antenna_keepout": 0.0
+  },
+  "min_clearance_mm": {
+    "Battery_with_swell / PCB_backside_parts": 0.5,
+    "Battery_with_swell / GPIO_header": 0.5,
+    "Battery_with_swell / Rear_cover": 0.5,
+    "GPIO_header / Rear_cover": 0.31,
+    "PCB_backside_parts / Rear_cover": 0.4,
+    "POWER_button / Rear_cover": 0.3,
+    "Speaker / Front_housing": 0.5,
+    "Speaker / Rear_cover": 0.3,
+    "USB_C_USB / Front_housing": 1.709,
+    "Display_glass_LCD / Front_housing": 0.0,
+    "P4_PCB / Front_housing": 1.25
+  },
+  "design_rules": [
+    {
+      "rule": "Lip opening clears the active area",
+      "ok": true,
+      "detail": "opening 123.90 x 67.70 vs active 110.32 x 62.28"
+    },
+    {
+      "rule": "Lip overlap stays on the black border",
+      "ok": true,
+      "detail": "1.5 < 4.21"
+    },
+    {
+      "rule": "Rear edge fillet fits the rear cover",
+      "ok": true,
+      "detail": "2.0 <= 2.0"
+    },
+    {
+      "rule": "USB opening stays behind the glass",
+      "ok": true,
+      "detail": "top z 14.37 vs glass back 14.30"
+    },
+    {
+      "rule": "USB opening stays above the parting line",
+      "ok": true,
+      "detail": "bottom z 7.77"
+    },
+    {
+      "rule": "USB receptacle mouth recess is 3.5 mm or less",
+      "ok": true,
+      "detail": "receptacle mouth 3.30 mm behind the left face"
+    },
+    {
+      "rule": "Battery stays below the GPIO header",
+      "ok": true,
+      "detail": "battery top 66.60 vs header 67.10"
+    },
+    {
+      "rule": "Battery does not sit over the POWER key flexure",
+      "ok": true,
+      "detail": "battery edge 16.60 vs flexure slot edge 16.55"
+    },
+    {
+      "rule": "Grille holes are printable (>= 0.8 mm, web >= 0.6 mm)",
+      "ok": true,
+      "detail": "d 1.0 pitch 1.9"
+    }
+  ],
+  "problems": [],
+  "note": "Checked against modelled envelopes only. Physical fit needs measured parts and a test print."
+}

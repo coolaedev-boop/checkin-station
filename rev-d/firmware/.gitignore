@@ -1,0 +1,8 @@
+/build/
+/sdkconfig
+/sdkconfig.old
+/managed_components/
+/panel/managed_components/
+/bess/managed_components/
+/bess/sdkconfig
+/bess/sdkconfig.old

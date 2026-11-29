@@ -1,0 +1,95 @@
+#pragma once
+// ============================================================================
+//  The screens and the router between them (Ui.cpp). Each screen builds into its
+//  own full-screen container on the main LVGL screen, hidden until shown. Switching
+//  is instant (no transitions): one full redraw, then only what changes.
+//  LVGL isn't thread-safe: everything here runs on the LVGL task only.
+// ============================================================================
+#include "lvgl.h"
+#include "Session.h"
+#include <stdint.h>
+#include <string>
+
+enum class ScreenId : uint8_t { SignOn, CheckIn, CheckOut, Pin, Settings, Bluetooth, Wifi, Count };
+
+namespace Nav {
+void     go(ScreenId id);        // Check In/Out need someone signed on; Settings pages need the PIN
+ScreenId current();
+void     back();                 // leave Settings: Check In if signed on, else Sign On
+void     unlockSettings();
+void     signedOn();             // Continue pressed: Check In, plus any item scanned before sign-on
+void     logOut();               // asks first if the cart or returns aren't empty
+void     signOut(const char* toast);
+}  // namespace Nav
+
+namespace Chrome {
+void build(lv_obj_t* scr);       // background image, title, status icons, session pill, tabs, gear
+void buildOverlay();             // toast + dialogs, on the top layer
+void layout(ScreenId shown);
+void refreshSession();
+void refreshStatus();            // 1 Hz
+void toast(const std::string& text, bool warning = false);
+void hideToast();
+// A two-button question over everything. onYes runs if the right button is pressed.
+void confirm(const char* title, const std::string& body, const char* no, const char* yes, void (*onYes)());
+void closeConfirm();
+}  // namespace Chrome
+
+namespace LoadingScreen {
+void show(void (*onDone)());     // its own LVGL screen with the moving wave; onDone once boot finishes
+}
+
+namespace TextEntry {
+// Full-screen text field and keyboard (Wi-Fi password, new project name).
+void build(lv_obj_t* scr);
+void open(const char* title, const char* placeholder, bool secret, size_t maxLen, void (*onDone)(const std::string&));
+bool isOpen();
+void close();
+void setHint(const char* hint);  // e.g. "at least 8 characters"
+}
+
+namespace SignOnScreen {
+void build(lv_obj_t* screen);
+void refresh();
+void reset();
+}
+
+namespace CheckInScreen {
+void build(lv_obj_t* screen);
+void onShow();
+void onScan(const std::string& barcode);
+void refresh();
+void reset();
+}
+
+namespace CheckOutScreen {
+void build(lv_obj_t* screen);
+void onShow();
+void onScan(const std::string& barcode);
+void refresh();
+void cartToast(Session::AddResult r, const std::string& barcode);
+}
+
+namespace PinScreen {
+void build(lv_obj_t* screen);
+void onShow();
+}
+
+namespace SettingsScreen {
+void build(lv_obj_t* screen);
+void tick();
+}
+
+namespace BluetoothScreen {
+void build(lv_obj_t* screen);
+void onShow();
+void tick();
+void refreshList();
+}
+
+namespace WifiScreen {
+void build(lv_obj_t* screen);
+void onShow();
+void tick();
+bool refreshList();              // false: a finger is down, try again next pass
+}

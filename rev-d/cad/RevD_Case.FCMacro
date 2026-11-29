@@ -1,0 +1,805 @@
+# -*- coding: utf-8 -*-
+"""Rev D case: native FreeCAD generator (FreeCAD 1.0+), built around Waveshare's own 3D model.
+
+A one-piece printed tub for the ESP32-P4-WIFI6-Touch-LCD-5, a 103665 LiPo (36 x 65 x 10) and
+the ~28 mm square speaker that ships with the board. The cover glass drops in from the front and sits flush
+with the rim. Four M2.5 countersunk screws go through the back into the board's own M2.5 SMT
+standoffs, so there are no inserts and no second shell. The speaker lies face-down on pads at
+the USB end and fires through a round grille in the back; the battery sits beside the header.
+The stack height is worked out from the vendor model: the battery and the speaker each go as
+high as the lowest board part above them allows, and the floor goes under the lower of the two. The board's USB (OTG) port opens into a shallow plug recess so cables
+seat fully. The USB TO UART port sits behind a thin skin that is invisible from outside and
+can be cut out later (or set open_uart = 1 to open it in the print).
+A separate printed POWER button sits in the side wall. BOOT, RESET and the microSD slot are
+closed by default (pin_hole_d / sd_slot reopen them).
+
+Run from Macro > Macros... in the FreeCAD GUI, or headless from this folder:
+    /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd -c "exec(open('RevD_Case.FCMacro').read())"
+The first run creates the RevD_Case document with an editable "Params" spreadsheet.
+Edit column B, then run the macro again with that document active to rebuild everything.
+
+Board reference: ref/board_*.brep, extracted from Waveshare's STEP by ref/extract_board.py.
+Coordinates are the vendor STEP's own: glass centre at X = Y = 0, glass face at Z = +3.0,
+USB-C ports at -Y, side buttons and microSD at +X, back of the case towards -Z. Units are mm.
+Status: STEP = read from the vendor 3D model, MEASURE = check on your part, design = free choice.
+"""
+import json
+import math
+import os
+
+import FreeCAD as App
+import Part
+from FreeCAD import Vector as V
+
+VERSION = "4.0"
+DOC_NAME = "RevD_Case"
+EPS = 1e-6
+
+PARAMS = [
+    ("Shell", [
+        ("wall", 1.6, "design", "Side wall thickness"),
+        ("floor_t", 1.6, "design", "Back wall thickness (keep equal to wall for an even back edge)"),
+        ("glass_gap", 0.25, "design", "Clearance around the cover glass, per side"),
+        ("rim_proud", 0.0, "design", "Rim height above the glass face (0 = flush)"),
+        ("rim_chamfer", 0.5, "design", "Chamfer on the outer front edge"),
+        ("back_edge_r", 3.2, "design", "Fillet on the outer back edge (the inside follows it, so the wall stays even)"),
+        ("entry_chamfer", 0.3, "design", "Lead-in chamfer on the glass pocket"),
+    ]),
+    ("Board (from the vendor STEP)", [
+        ("glass_w", 70.7, "STEP", "Cover glass, X"),
+        ("glass_l", 126.9, "STEP", "Cover glass, Y"),
+        ("glass_r", 3.0, "STEP", "Cover glass corner radius"),
+        ("glass_top", 3.0, "STEP", "Glass face Z"),
+        ("standoff_x", 28.5, "STEP", "M2.5 SMT standoff centres at X = +/- this"),
+        ("standoff_y0", -58.65, "STEP", "Standoff centre Y, USB end"),
+        ("standoff_y1", 53.35, "STEP", "Standoff centre Y, far end"),
+        ("standoff_z", -8.628, "STEP", "Standoff bottom face Z (the case bosses meet it)"),
+        ("standoff_top", -3.1, "STEP", "Top of the standoff thread (a screw tip must stay below)"),
+        ("header_xmax", -24.525, "STEP", "Inner edge of the 2x20 header (X)"),
+        ("usb_face_y", -63.222, "STEP", "USB-C receptacle mouth (Y)"),
+        ("usb_otg_x", -8.99, "STEP", "'USB' (OTG) port centre X: 41.22 mm from the button edge on Waveshare's drawing"),
+        ("usb_uart_x", 8.96, "STEP", "'USB TO UART' port centre X: 23.27 mm from the button edge"),
+        ("usb_z", -6.27, "STEP", "USB-C port centre Z"),
+        ("usb_w", 8.94, "STEP", "USB-C shell width"),
+        ("usb_h", 3.16, "STEP", "USB-C shell height"),
+        ("key_tip_x", 32.75, "STEP", "Side switch actuator tips (X)"),
+        ("key_z", -5.5, "STEP", "Side switch actuator centre Z"),
+        ("key_y_reset", 10.87, "STEP", "Switch nearest the microSD slot (RESET by Waveshare's numbering)"),
+        ("key_y_boot", 22.55, "STEP", "Middle switch (BOOT)"),
+        ("key_y_power", 34.23, "STEP", "Switch farthest from the microSD slot (POWER)"),
+        ("power_key", 3.0, "MEASURE", "Which switch gets the button: 1 = nearest microSD ... 3 = farthest. Check the silkscreen"),
+        ("sd_y", -1.66, "STEP", "microSD card centre Y"),
+        ("sd_z", -5.55, "STEP", "microSD card centre Z"),
+        ("ant_x0", 9.6, "photo", "Wi-Fi module antenna end: X above this (Waveshare's labelled photo)"),
+        ("ant_y0", 52.5, "photo", "Wi-Fi module antenna end: Y above this"),
+    ]),
+    ("Battery (ETWOWUP 103665, 3000 mAh)", [
+        ("bat_w", 36.0, "MEASURE", "Width, X (listing: 36)"),
+        ("bat_l", 65.0, "MEASURE", "Length incl. protection board, Y (listing: 65)"),
+        ("bat_t", 10.0, "MEASURE", "Thickness (listing: 10)"),
+        ("bat_swell", 0.5, "design", "Swelling allowance"),
+        ("bat_tape", 0.3, "design", "Double-sided tape or thin foam under the cell"),
+        ("bat_top_gap", 0.3, "design", "Gap from the battery to the lowest board part above it"),
+        ("bat_x0", -24.2, "design", "Battery edge on the header side (X); keep inside the header edge"),
+        ("bat_rib_h", 2.5, "design", "Battery locating rib height"),
+    ]),
+    ("Speaker (ships with the board: 8 ohm 2 W, GH1.25)", [
+        ("spk_w", 28.0, "MEASURE", "Speaker box, X (about 28 from a photo next to the 36 x 65 battery)"),
+        ("spk_l", 28.0, "MEASURE", "Speaker box, Y"),
+        ("spk_t", 7.0, "MEASURE", "Speaker box thickness (up to ~9.5 fits without changing the case)"),
+        ("spk_cx", 0.0, "design", "Speaker centre X"),
+        ("spk_clear", 0.4, "design", "Clearance around the speaker, per side"),
+        ("spk_pad_h", 1.5, "design", "Seat frame under the speaker: the air gap between its face and the grille"),
+        ("spk_seat_w", 3.0, "design", "Seat frame width; the speaker's foam gasket sticks to it and seals"),
+        ("spk_rib_h", 2.5, "design", "Speaker locating ribs, height above the pads"),
+        ("grille_d", 20.0, "design", "Round grille diameter (0 = no grille); stays inside the seat frame"),
+        ("grille_hole", 1.6, "design", "Grille hole diameter"),
+        ("grille_pitch", 2.7, "design", "Grille ring spacing and hole spacing along each ring"),
+    ]),
+    ("Haptics (DRV2605L + X-axis LRA)", [
+        ("haptics", 1.0, "design", "1 = LRA cradle and driver bay at the far end"),
+        ("lra_l", 15.0, "MEASURE", "LRA length, along its motion axis; laid along Y so clicks push along the long axis (ELCOKITEX LRA-XA-HG180HZ: 15)"),
+        ("lra_w", 8.0, "MEASURE", "LRA width (8)"),
+        ("lra_t", 3.8, "MEASURE", "LRA height (3.8)"),
+        ("lra_fit", 0.1, "design", "Clearance per side in the cradle; glue it in rigidly"),
+        ("lra_cx", 2.7, "design", "LRA centre X (stays inside ant_x0)"),
+        ("lra_cy", 48.0, "design", "LRA centre Y (far end, under the right hand in landscape)"),
+        ("cradle_wall", 1.8, "design", "Cradle wall thickness"),
+        ("drv_w", 18.0, "MEASURE", "Driver board, X (Adafruit DRV2605L: 17.8)"),
+        ("drv_l", 25.6, "MEASURE", "Driver board, Y (Adafruit DRV2605L: 25.6)"),
+        ("drv_t", 4.8, "MEASURE", "Driver board height incl. connectors"),
+        ("drv_clear", 0.8, "design", "Clearance around the driver board (fits most DRV2605L modules)"),
+        ("drv_cx", -14.3, "design", "Driver board centre X (next to header pins 1-6)"),
+        ("drv_cy", 48.8, "design", "Driver board centre Y"),
+    ]),
+    ("Finish", [
+        ("logo", 1.0, "design", "1 = 'AVTF B.E.S.S' debossed in the back (reads in landscape)"),
+        ("logo_h", 5.5, "design", "Logo text height"),
+        ("logo_depth", 0.4, "design", "Logo depth (two 0.2 mm layers)"),
+        ("logo_y", 14.0, "design", "Logo block centre Y"),
+    ]),
+    ("USB-C openings", [
+        ("open_uart", 0.0, "design", "0 = only the USB (OTG) port is open; 1 = also open USB TO UART"),
+        ("uart_skin", 0.8, "design", "Closed USB TO UART port: wall left as a hidden skin you can cut out later (0 = solid wall)"),
+        ("usb_clear", 0.25, "design", "Clearance around the receptacle shell"),
+        ("usb_web", 0.5, "design", "Wall left around the receptacle mouth"),
+        ("usb_web_gap", 0.1, "design", "Gap between the receptacle mouth and that wall"),
+        ("plug_w", 12.8, "design", "Plug recess width (fits overmolds up to ~12.4 x 6.6)"),
+        ("plug_h", 7.0, "design", "Plug recess height"),
+    ]),
+    ("Buttons and microSD", [
+        ("btn_w", 7.0, "design", "POWER button hole length (Y)"),
+        ("btn_h", 3.2, "design", "POWER button hole height (Z)"),
+        ("btn_clear", 0.2, "design", "Button clearance in its hole, per side"),
+        ("btn_proud", 0.6, "design", "Button cap sticks out this far at rest"),
+        ("btn_flange_t", 0.8, "design", "Inner flange thickness (stops it falling out)"),
+        ("btn_flange_w", 9.0, "design", "Flange length (Y)"),
+        ("btn_flange_top", 2.5, "design", "Flange extends this far above the button centre (Z)"),
+        ("btn_gap", 0.25, "design", "Gap from the plunger to the switch actuator at rest"),
+        ("pin_hole_d", 0.0, "design", "Pin holes for BOOT and RESET (0 = none, the side stays clean)"),
+        ("sd_slot", 0.0, "design", "1 = microSD slot in the side wall (0 = closed)"),
+        ("sd_slot_w", 12.4, "design", "microSD slot length (Y)"),
+        ("sd_slot_h", 1.8, "design", "microSD slot height (Z)"),
+    ]),
+    ("Screws (M2.5 countersunk)", [
+        ("screw_len", 16.0, "design", "M2.5 x 16 flat head (ISO 10642 / DIN 965)"),
+        ("screw_clear_d", 2.8, "design", "Clearance hole"),
+        ("screw_csk_d", 5.0, "design", "90-degree countersink diameter (head is 4.7)"),
+        ("boss_d", 5.4, "design", "Boss diameter under each standoff"),
+    ]),
+]
+
+
+# --------------------------------------------------------------------- geometry helpers
+def rbox(x0, y0, z0, w, h, d, r=0.0):
+    s = Part.makeBox(w, h, d, V(x0, y0, z0))
+    r = min(r, w / 2 - 0.01, h / 2 - 0.01)
+    if r > 0.01:
+        s = s.makeFillet(r, [e for e in s.Edges if e.BoundBox.XLength < EPS and e.BoundBox.YLength < EPS])
+    return s
+
+
+def slot(axis, a0, length, c1, c2, w1, w2, r):
+    """Rounded slot along X ('x': c1=Y, c2=Z) or Y ('y': c1=X, c2=Z)."""
+    if axis == "x":
+        s = Part.makeBox(length, w1, w2, V(a0, c1 - w1 / 2, c2 - w2 / 2))
+        keep = lambda e: e.BoundBox.YLength < EPS and e.BoundBox.ZLength < EPS
+    else:
+        s = Part.makeBox(w1, length, w2, V(c1 - w1 / 2, a0, c2 - w2 / 2))
+        keep = lambda e: e.BoundBox.XLength < EPS and e.BoundBox.ZLength < EPS
+    r = min(r, w1 / 2 - 0.01, w2 / 2 - 0.01)
+    return s.makeFillet(r, [e for e in s.Edges if keep(e)]) if r > 0.01 else s
+
+
+def zcyl(cx, cy, z0, h, d):
+    return Part.makeCylinder(d / 2, h, V(cx, cy, z0))
+
+
+def edges_at_z(shape, z):
+    return [e for e in shape.Edges if abs(e.BoundBox.ZMin - z) < 1e-4 and abs(e.BoundBox.ZMax - z) < 1e-4]
+
+
+def fuse(base, others):
+    return base.fuse(others).removeSplitter() if others else base
+
+
+def cut_all(base, tools):
+    return base.cut(Part.makeCompound(tools)) if tools else base
+
+
+def single_solid(shape, name):
+    shape = shape.removeSplitter()
+    if len(shape.Solids) != 1:
+        raise RuntimeError(f"{name}: expected 1 solid, got {len(shape.Solids)}")
+    solid = shape.Solids[0]
+    if not solid.isValid():
+        solid.fix(1e-7, 1e-7, 1e-7)
+    if not solid.isValid():
+        raise RuntimeError(f"{name}: invalid solid")
+    return solid
+
+
+# --------------------------------------------------------------------- parameters
+def load_params(doc):
+    sheet = doc.getObject("Params")
+    if sheet is None:
+        sheet = doc.addObject("Spreadsheet::Sheet", "Params")
+        for col, text in zip("ABCD", ("Parameter", "Value", "Status", "Notes")):
+            sheet.set(f"{col}1", text)
+        sheet.setStyle("A1:D1", "bold")
+        sheet.setColumnWidth("A", 150)
+        sheet.setColumnWidth("D", 520)
+        row = 2
+        for section, entries in PARAMS:
+            sheet.set(f"A{row}", section)
+            sheet.setStyle(f"A{row}", "bold")
+            row += 1
+            for alias, value, status, note in entries:
+                sheet.set(f"A{row}", alias)
+                sheet.set(f"B{row}", repr(float(value)))
+                sheet.setAlias(f"B{row}", alias)
+                sheet.set(f"C{row}", status)
+                sheet.set(f"D{row}", note)
+                if status == "MEASURE":
+                    sheet.setBackground(f"C{row}", (1.0, 0.85, 0.55))
+                elif status in ("STEP", "photo"):
+                    sheet.setBackground(f"C{row}", (0.82, 0.9, 1.0))
+                row += 1
+        doc.recompute()
+    p, missing = {}, []
+    for _, entries in PARAMS:
+        for alias, value, *_ in entries:
+            try:
+                v = sheet.get(alias)
+                p[alias] = float(getattr(v, "Value", v))
+            except Exception:
+                p[alias] = float(value)
+                missing.append(alias)
+    if missing:
+        App.Console.PrintWarning(f"Params sheet lacks {missing}; using defaults.\n")
+    return sheet, p
+
+
+def derive(p, lowest):
+    """lowest(x0, x1, y0, y1) -> Z of the lowest board part over that footprint."""
+    d = {}
+    g = p["glass_gap"]
+    d["pocket_w"] = p["glass_w"] + 2 * g
+    d["pocket_l"] = p["glass_l"] + 2 * g
+    d["W"] = d["pocket_w"] + 2 * p["wall"]
+    d["L"] = d["pocket_l"] + 2 * p["wall"]
+    d["r_out"] = p["glass_r"] + g + p["wall"]
+    d["top"] = p["glass_top"] + p["rim_proud"]
+    d["wall_in_x"] = d["pocket_w"] / 2           # +X inner wall face
+    d["wall_out_x"] = d["W"] / 2
+    d["wall_in_y"] = -d["pocket_l"] / 2          # -Y (USB end) inner wall face
+    d["wall_out_y"] = -d["L"] / 2
+    d["loop_x"] = p["usb_otg_x"] - p["plug_w"] / 2 - 3.0 - 5.0
+    d["usb_web_in"] = p["usb_face_y"] - p["usb_web_gap"]          # inner face of the wall at the ports
+    d["usb_web_out"] = d["usb_web_in"] - p["usb_web"]             # floor of the plug recess
+    # Speaker at the USB end, battery after it towards the far end.
+    c = p["spk_clear"]
+    d["spk_x0"] = p["spk_cx"] - p["spk_w"] / 2
+    d["spk_x1"] = d["spk_x0"] + p["spk_w"]
+    d["spk_y0"] = max(d["wall_in_y"], d["usb_web_in"]) + c
+    d["spk_y1"] = d["spk_y0"] + p["spk_l"]
+    d["spk_cy"] = (d["spk_y0"] + d["spk_y1"]) / 2
+    d["bat_x0"] = p["bat_x0"]
+    d["bat_x1"] = p["bat_x0"] + p["bat_w"]
+    d["bat_y0"] = d["spk_y1"] + c + 1.2 + 0.5                     # shared divider rib
+    d["bat_y1"] = d["bat_y0"] + p["bat_l"]
+    # Stack: each goes as high as the board allows; the floor goes under the lower one.
+    d["bat_ceiling"] = lowest(d["bat_x0"] - 0.2, d["bat_x1"] + 0.2, d["bat_y0"] - 0.2, d["bat_y1"] + 0.2)
+    d["spk_ceiling"] = lowest(d["spk_x0"] - c, d["spk_x1"] + c, d["spk_y0"] - c, d["spk_y1"] + c)
+    floor_bat = d["bat_ceiling"] - p["bat_top_gap"] - p["bat_t"] - p["bat_swell"] - p["bat_tape"]
+    floor_spk = d["spk_ceiling"] - 0.3 - p["spk_t"] - p["spk_pad_h"]
+    # Never shallower than the screws allow: the tip stays at least 0.7 mm below the standoff's thread top,
+    # so a thinner battery or speaker never makes the chosen screw too long.
+    floor_screw = p["standoff_top"] - 0.7 - p["screw_len"] + p["floor_t"]
+    d["floor_z"] = min(floor_bat, floor_spk, floor_screw)
+    d["bat_bottom"] = d["floor_z"] + p["bat_tape"]
+    d["bat_top"] = d["bat_bottom"] + p["bat_t"] + p["bat_swell"]
+    d["spk_bottom"] = d["floor_z"] + p["spk_pad_h"]
+    d["spk_top"] = d["spk_bottom"] + p["spk_t"]
+    d["back"] = d["floor_z"] - p["floor_t"]
+    d["D"] = d["top"] - d["back"]
+    # Haptics: LRA in a rigid cradle, driver board on the floor beside it.
+    f = p["lra_fit"]
+    d["lra_x0"] = p["lra_cx"] - p["lra_w"] / 2
+    d["lra_x1"] = d["lra_x0"] + p["lra_w"]
+    d["lra_y0"] = p["lra_cy"] - p["lra_l"] / 2
+    d["lra_y1"] = d["lra_y0"] + p["lra_l"]
+    cw = p["cradle_wall"] + f
+    d["cradle"] = (d["lra_x0"] - cw, d["lra_x1"] + cw, d["lra_y0"] - cw, d["lra_y1"] + cw)
+    d["lra_ceiling"] = lowest(*d["cradle"])
+    d["drv_x0"] = p["drv_cx"] - p["drv_w"] / 2
+    d["drv_x1"] = d["drv_x0"] + p["drv_w"]
+    d["drv_y0"] = p["drv_cy"] - p["drv_l"] / 2
+    d["drv_y1"] = d["drv_y0"] + p["drv_l"]
+    d["drv_bottom"] = d["floor_z"] + 0.3                          # on double-sided tape
+    d["drv_ceiling"] = lowest(d["drv_x0"], d["drv_x1"], d["drv_y0"], d["drv_y1"])
+    sx, y0, y1 = p["standoff_x"], p["standoff_y0"], p["standoff_y1"]
+    d["standoffs"] = [(x, y) for x in (-sx, sx) for y in (y0, y1)]
+    d["screw_tip"] = d["back"] + p["screw_len"]
+    d["screw_engage"] = d["screw_tip"] - p["standoff_z"]
+    d["usb_ports"] = [p["usb_otg_x"]] + ([p["usb_uart_x"]] if p["open_uart"] >= 0.5 else [])
+    keys = [p["key_y_reset"], p["key_y_boot"], p["key_y_power"]]
+    k = int(round(min(3, max(1, p["power_key"])))) - 1
+    d["power_y"] = keys[k]
+    d["pin_keys"] = [y for i, y in enumerate(keys) if i != k]
+    # POWER button, in its assembled rest position (flange against the inner wall face).
+    d["btn_cap_x1"] = d["wall_out_x"] + p["btn_proud"]
+    d["btn_flange_x0"] = d["wall_in_x"] - p["btn_flange_t"]
+    d["btn_stem_x0"] = p["key_tip_x"] + p["btn_gap"]
+    d["btn_cap_w"] = p["btn_w"] - 2 * p["btn_clear"]
+    d["btn_cap_h"] = p["btn_h"] - 2 * p["btn_clear"]
+    d["btn_z0"] = p["key_z"] - d["btn_cap_h"] / 2                 # flat print face
+    return d
+
+
+def design_rules(p, d):
+    r = []
+    add = lambda name, ok, detail: r.append({"rule": name, "ok": bool(ok), "detail": detail})
+    add("Screw tip stays below the top of the standoff thread", d["screw_tip"] <= p["standoff_top"] - 0.3,
+        f"tip z {d['screw_tip']:.2f} vs thread top {p['standoff_top']}")
+    add("Screw engages at least 2.5 mm of thread", d["screw_engage"] >= 2.5, f"{d['screw_engage']:.2f} mm")
+    add("Battery stays clear of the 2x20 header (X)", p["bat_x0"] >= p["header_xmax"] + 0.3,
+        f"battery edge {p['bat_x0']} vs header {p['header_xmax']}")
+    add("Battery fits inside the walls", d["bat_x1"] + 0.5 + 1.2 <= d["wall_in_x"] and d["bat_y1"] + 0.5 + 1.2 <= -d["wall_in_y"] - 1.6,
+        f"battery X ..{d['bat_x1']:.2f}, Y ..{d['bat_y1']:.2f}")
+    sx = p["standoff_x"]
+
+    def boss_gap(x0, x1, y0, y1):
+        gaps = []
+        for bx, by in d["standoffs"]:
+            dx = max(x0 - bx, 0.0, bx - x1)
+            dy = max(y0 - by, 0.0, by - y1)
+            gaps.append(math.hypot(dx, dy) - p["boss_d"] / 2)
+        return min(gaps)
+    g = boss_gap(d["bat_x0"], d["bat_x1"], d["bat_y0"], d["bat_y1"])
+    add("Battery clears the screw bosses", g >= 1.0, f"{g:.2f} mm")
+    ox = max(0.0, d["bat_x1"] - p["ant_x0"])
+    oy = max(0.0, d["bat_y1"] - p["ant_y0"])
+    add("Battery stays essentially clear of the Wi-Fi antenna (corner overlap under 3 mm)", min(ox, oy) < 3.0,
+        f"overlap {ox:.1f} x {oy:.1f} mm, about 10 mm below the module")
+    add("Speaker clears the screw bosses", d["spk_x1"] + p["spk_clear"] <= sx - p["boss_d"] / 2 - 0.2
+        and d["spk_x0"] - p["spk_clear"] >= -sx + p["boss_d"] / 2 + 0.2,
+        f"speaker X {d['spk_x0']:.2f}..{d['spk_x1']:.2f}")
+    inner = min(p["spk_w"], p["spk_l"]) - 2 * p["spk_seat_w"]
+    add("Grille stays inside the speaker seat frame", p["grille_d"] <= inner - 0.8, f"grille {p['grille_d']} vs opening {inner:.1f}")
+    if p["haptics"] >= 0.5:
+        add("LRA fits under the board", d["floor_z"] + p["lra_t"] <= d["lra_ceiling"] - 0.5,
+            f"LRA top {d['floor_z'] + p['lra_t']:.2f} vs lowest part above {d['lra_ceiling']:.2f}")
+        add("LRA cradle stays off the Wi-Fi antenna", d["cradle"][1] <= p["ant_x0"],
+            f"cradle X ..{d['cradle'][1]:.2f} vs antenna from {p['ant_x0']}")
+        add("Driver board fits under the board", d["drv_bottom"] + p["drv_t"] <= d["drv_ceiling"] - 0.5,
+            f"driver top {d['drv_bottom'] + p['drv_t']:.2f} vs lowest part above {d['drv_ceiling']:.2f}")
+        cx0, cx1, cy0, cy1 = d["cradle"]
+        gap = max(cx0 - (d["drv_x1"] + p["drv_clear"] + 1.2), 0.0)
+        add("Driver bay and LRA cradle don't overlap", cx0 >= d["drv_x1"] + p["drv_clear"] + 1.2 - 1e-6,
+            f"gap {cx0 - (d['drv_x1'] + p['drv_clear'] + 1.2):.2f} mm")
+        add("Haptics stay past the battery bay", min(cy0, d["drv_y0"] - p["drv_clear"] - 1.2) >= d["bat_y1"] + 0.5 + 1.2,
+            f"from Y {min(cy0, d['drv_y0'] - p['drv_clear'] - 1.2):.2f} vs battery ribs to {d['bat_y1'] + 1.7:.2f}")
+        g = boss_gap(cx0, cx1, cy0, cy1)
+        add("LRA cradle clears the screw bosses", g >= 0.5, f"{g:.2f} mm")
+        g = boss_gap(d["drv_x0"] - p["drv_clear"] - 1.2, d["drv_x1"] + p["drv_clear"] + 1.2, d["drv_y0"] - p["drv_clear"] - 1.2,
+                     d["drv_y1"] + p["drv_clear"] + 1.2)
+        add("Driver bay clears the screw bosses", g >= 0.3, f"{g:.2f} mm")
+    add("Speaker fits under the board", d["spk_top"] <= d["spk_ceiling"] - 0.3,
+        f"speaker top {d['spk_top']:.2f} vs lowest part above {d['spk_ceiling']:.2f}")
+    add("Plug recess lets a standard plug seat (mouth within 0.8 mm of the recess floor)",
+        p["usb_web"] + p["usb_web_gap"] <= 0.8, f"{p['usb_web'] + p['usb_web_gap']:.2f} mm")
+    add("Plug recesses do not merge", len(d["usb_ports"]) < 2 or abs(p["usb_uart_x"] - p["usb_otg_x"]) - p["plug_w"] >= 2.0,
+        f"web {abs(p['usb_uart_x'] - p['usb_otg_x']) - p['plug_w']:.2f} mm")
+    travel = p["btn_gap"] + 0.25
+    add("POWER button travel stays outside the wall", p["btn_proud"] >= travel,
+        f"proud {p['btn_proud']} vs travel {travel:.2f} (gap + 0.25 switch stroke)")
+    add("Button flange overlaps the hole on both ends", p["btn_flange_w"] >= p["btn_w"] + 1.6,
+        f"flange {p['btn_flange_w']} vs hole {p['btn_w']}")
+    return r
+
+
+# --------------------------------------------------------------------- parts
+def lanyard_backing(d):
+    # A half-round pocket of solid material joins the floor and end wall.
+    # Start inside the wall so its outer fillet and surface remain intact.
+    x, y, z = d["loop_x"], d["wall_out_y"], d["floor_z"] - 0.1
+    disc = zcyl(x, y, z, 8.1, 15)
+    return disc.common(Part.makeBox(16, 8, 8.1, V(x - 8, d["wall_in_y"] - 0.3, z)))
+
+
+def build_case(p, d):
+    W, L, top, back, fz = d["W"], d["L"], d["top"], d["back"], d["floor_z"]
+    body = rbox(-W / 2, -L / 2, back, W, L, top - back, d["r_out"])
+    body = body.makeFillet(p["back_edge_r"], edges_at_z(body, back))
+    body = body.makeChamfer(p["rim_chamfer"], edges_at_z(body, top))
+    pw, pl = d["pocket_w"], d["pocket_l"]
+    cavity = rbox(-pw / 2, -pl / 2, fz, pw, pl, top - fz + 1, p["glass_r"] + p["glass_gap"])
+    r_in = p["back_edge_r"] - p["wall"]
+    if r_in > 0.2:
+        cavity = cavity.makeFillet(r_in, edges_at_z(cavity, fz))
+    body = body.cut(cavity)
+    pocket_top = [e for e in edges_at_z(body, top)
+                  if e.BoundBox.XMax < pw / 2 + 1e-3 and e.BoundBox.XMin > -pw / 2 - 1e-3
+                  and e.BoundBox.YMax < pl / 2 + 1e-3 and e.BoundBox.YMin > -pl / 2 - 1e-3]
+    body = body.makeChamfer(p["entry_chamfer"], pocket_top)
+
+    adds = [lanyard_backing(d)]
+    for x, y in d["standoffs"]:
+        adds.append(zcyl(x, y, fz - 0.01, p["standoff_z"] - fz + 0.01, p["boss_d"]))
+    # Port wall: brings the wall in to just in front of the USB-C mouths, below the glass.
+    for x in d["usb_ports"]:
+        bw, bh = p["plug_w"] + 2.0, p["plug_h"] + 2.0
+        adds.append(Part.makeBox(bw, d["usb_web_in"] - d["wall_in_y"] + 0.01, bh,
+                                 V(x - bw / 2, d["wall_in_y"] - 0.01, p["usb_z"] - bh / 2)))
+    # Battery bay: L-shaped corner ribs, 0.5 mm clear of the cell. The gaps let the leads out.
+    adds += corner_ribs(d["bat_x0"] - 0.5, d["bat_x1"] + 0.5, d["bat_y0"] - 0.5, d["bat_y1"] + 0.5,
+                        fz, p["bat_rib_h"], (-1, 1))
+    # Speaker: a square seat frame under its edge. The speaker's own foam gasket sticks to it,
+    # sealing a shallow chamber over the grille. Ribs on the far corners locate it
+    # (the end wall locates the near side).
+    c, sw, sh = p["spk_clear"], p["spk_seat_w"], p["spk_pad_h"] + 0.01
+    seat = Part.makeBox(p["spk_w"], p["spk_l"], sh, V(d["spk_x0"], d["spk_y0"], fz - 0.01))
+    seat = seat.cut(Part.makeBox(p["spk_w"] - 2 * sw, p["spk_l"] - 2 * sw, sh + 1,
+                                 V(d["spk_x0"] + sw, d["spk_y0"] + sw, fz - 0.5)))
+    adds.append(seat)
+    adds += corner_ribs(d["spk_x0"] - c, d["spk_x1"] + c, d["spk_y0"] - c, d["spk_y1"] + c,
+                        fz, p["spk_pad_h"] + p["spk_rib_h"], (1,))
+    adds += haptic_adds(p, d)
+    body = fuse(body, adds)
+
+    tools = grille_tools(p, d) + logo_tools(p, d) + haptic_tools(p, d)
+    # The end wall bisects this torus into a U-turn with two flush mouths.
+    centre = V(d["loop_x"], d["wall_out_y"], fz + 4)
+    tools.append(Part.makeTorus(4.0, 1.7, centre, V(0, 0, 1)))
+    for x, y in d["standoffs"]:
+        tools.append(zcyl(x, y, back - 1, p["standoff_z"] - back + 2, p["screw_clear_d"]))
+        csk = (p["screw_csk_d"] - p["screw_clear_d"]) / 2
+        tools.append(Part.makeCone(p["screw_csk_d"] / 2 + 0.01, p["screw_clear_d"] / 2, csk + 0.01, V(x, y, back - 0.01)))
+    c = p["usb_clear"]
+    for x in d["usb_ports"]:
+        hw, hh = p["usb_w"] + 2 * c, p["usb_h"] + 2 * c
+        tools.append(slot("y", d["wall_out_y"] - 1, d["usb_web_in"] - d["wall_out_y"] + 1.5, x, p["usb_z"], hw, hh, hh / 2))
+        tools.append(slot("y", d["wall_out_y"] - 1, d["usb_web_out"] - d["wall_out_y"] + 1, x, p["usb_z"],
+                          p["plug_w"], p["plug_h"], p["plug_h"] / 2))
+    if p["open_uart"] < 0.5 and p["uart_skin"] > 0:
+        # Hidden knock-out: hollow the wall from inside, leaving a thin skin flush with the outside.
+        a0 = d["wall_out_y"] + p["uart_skin"]
+        tools.append(slot("y", a0, d["wall_in_y"] + 0.5 - a0, p["usb_uart_x"], p["usb_z"],
+                          p["plug_w"], p["plug_h"], p["plug_h"] / 2))
+    wx0 = d["wall_in_x"] - 0.5
+    wlen = d["wall_out_x"] - wx0 + 1
+    tools.append(slot("x", wx0, wlen, d["power_y"], p["key_z"], p["btn_w"], p["btn_h"], p["btn_h"] / 2))
+    if p["pin_hole_d"] > 0:
+        for y in d["pin_keys"]:
+            tools.append(Part.makeCylinder(p["pin_hole_d"] / 2, wlen, V(wx0, y, p["key_z"]), V(1, 0, 0)))
+    if p["sd_slot"] >= 0.5:
+        tools.append(slot("x", wx0, wlen, p["sd_y"], p["sd_z"], p["sd_slot_w"], p["sd_slot_h"], p["sd_slot_h"] / 2))
+    body = cut_all(body, tools)
+    return single_solid(body, "Case")
+
+
+def corner_ribs(x0, x1, y0, y1, fz, h, ends, t=1.2, a=8.0):
+    """L-shaped locating ribs just outside the box x0..x1 / y0..y1, at the given Y ends (-1, 1)."""
+    out = []
+    for cx, sx in ((x0, -1), (x1, 1)):
+        for cy, sy in ((y0, -1), (y1, 1)):
+            if sy not in ends:
+                continue
+            # Both arms include the corner block, so they overlap instead of meeting along an edge.
+            xa, xb = sorted((cx + sx * t, cx - sx * a))
+            ya, yb = sorted((cy + sy * t, cy - sy * a))
+            out.append(Part.makeBox(t, yb - ya, h, V(min(cx, cx + sx * t), ya, fz - 0.01)))
+            out.append(Part.makeBox(xb - xa, t, h, V(xa, min(cy, cy + sy * t), fz - 0.01)))
+    return out
+
+
+def haptic_adds(p, d):
+    """LRA cradle: a solid block on the floor, tied to the far wall by a rib, so the LRA drives the whole
+    shell as one rigid mass instead of rattling a thin panel. Corner ribs locate the driver board."""
+    if p["haptics"] < 0.5:
+        return []
+    fz, h = d["floor_z"], p["lra_t"]
+    x0, x1, y0, y1 = d["cradle"]
+    out = [Part.makeBox(x1 - x0, y1 - y0, h + 0.01, V(x0, y0, fz - 0.01))]
+    # Spine to the far wall along the motion axis: pushes straight into the end wall.
+    t = 2.4
+    out.append(Part.makeBox(t, -d["wall_in_y"] - y1 + 0.5, h + 0.01, V(p["lra_cx"] - t / 2, y1 - 0.01, fz - 0.01)))
+    c = p["drv_clear"]
+    out += corner_ribs(d["drv_x0"] - c, d["drv_x1"] + c, d["drv_y0"] - c, d["drv_y1"] + c, fz, 2.0, (-1, 1), a=5.0)
+    return out
+
+
+def haptic_tools(p, d):
+    """LRA pocket (open top, down to the floor) and a lead notch facing the driver board."""
+    if p["haptics"] < 0.5:
+        return []
+    fz, f = d["floor_z"], p["lra_fit"]
+    pocket = Part.makeBox(p["lra_w"] + 2 * f, p["lra_l"] + 2 * f, p["lra_t"] + 1,
+                          V(d["lra_x0"] - f, d["lra_y0"] - f, fz))
+    notch = Part.makeBox(p["cradle_wall"] + 0.5, 3.0, p["lra_t"] + 1,
+                         V(d["cradle"][0] - 0.2, p["lra_cy"] - 1.5, fz + 0.8))
+    return [pocket, notch]
+
+
+def grille_tools(p, d):
+    """Concentric rings of round holes through the back, centred under the speaker."""
+    if p["grille_d"] <= 0:
+        return []
+    hole, pitch = p["grille_hole"], p["grille_pitch"]
+    cx, cy = p["spk_cx"], d["spk_cy"]
+    z0, h = d["back"] - 1, d["floor_z"] - d["back"] + 2
+    tools = [zcyl(cx, cy, z0, h, hole)]
+    k = 1
+    while k * pitch <= p["grille_d"] / 2 - hole / 2 + 1e-9:
+        r = k * pitch
+        n = int(2 * math.pi * r / pitch)
+        for i in range(n):
+            a = 2 * math.pi * (i + 0.5 * (k % 2)) / n
+            tools.append(zcyl(cx + r * math.cos(a), cy + r * math.sin(a), z0, h, hole))
+        k += 1
+    return tools
+
+
+LOGO_LINES = (("AVTF B.E.S.S", 1.0),)   # (text, size relative to logo_h), top to bottom
+LOGO_FONTS = ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/Library/Fonts/Arial Bold.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf")
+
+
+def logo_tools(p, d):
+    """Debossed text block in the back, laid out to read in landscape when the device is turned over."""
+    if p["logo"] < 0.5:
+        return []
+    font = next((f for f in LOGO_FONTS if os.path.exists(f)), None)
+    if font is None:
+        App.Console.PrintWarning("No font found for the logo; skipping it.\n")
+        return []
+    lines, y = [], 0.0
+    for text, scale in LOGO_LINES:
+        h = p["logo_h"] * scale
+        solids = [Part.makeFace(w, "Part::FaceMakerBullseye").extrude(V(0, 0, p["logo_depth"] + 0.01))
+                  for w in Part.makeWireString(text, font, h, 0.12 * h) if w]
+        line = Part.makeCompound(solids)
+        bb = line.BoundBox
+        line.translate(V(-(bb.XMin + bb.XMax) / 2, y - bb.YMax, 0))   # centred, hanging below y
+        lines.append(line)
+        y -= bb.YLength + 0.55 * h                                    # line gap
+    txt = Part.makeCompound(lines)
+    bb = txt.BoundBox
+    txt.translate(V(0, -(bb.YMin + bb.YMax) / 2, 0))
+    # Seen from the back in landscape: text runs along -Y, glyphs stand towards -X.
+    txt = txt.mirror(V(0, 0, 0), V(1, 1, 0))
+    txt.translate(V(0, p["logo_y"], d["back"] - 0.01))
+    return [txt]
+
+
+def build_power_button(p, d):
+    """Cap through the wall, flange inside, plunger onto the switch. Flat bottom face for printing."""
+    y, z0 = d["power_y"], d["btn_z0"]
+    ch = d["btn_cap_h"]
+    cap_x0 = d["wall_in_x"] - 0.01
+    cap = slot("x", cap_x0, d["btn_cap_x1"] - cap_x0, y, p["key_z"], d["btn_cap_w"], ch, ch / 2)
+    cap = cap.makeChamfer(0.3, [e for e in cap.Edges if abs(e.BoundBox.XMin - d["btn_cap_x1"]) < 1e-4
+                                and abs(e.BoundBox.XMax - d["btn_cap_x1"]) < 1e-4])
+    fh = p["key_z"] + p["btn_flange_top"] - z0
+    flange = Part.makeBox(p["btn_flange_t"], p["btn_flange_w"], fh, V(d["btn_flange_x0"], y - p["btn_flange_w"] / 2, z0))
+    flange = flange.makeFillet(0.8, [e for e in flange.Edges if e.BoundBox.YLength < EPS and e.BoundBox.ZLength < EPS
+                                     and e.BoundBox.ZMin > z0 + 0.1])
+    stem = Part.makeBox(d["btn_flange_x0"] - d["btn_stem_x0"] + 0.01, 1.6, ch, V(d["btn_stem_x0"], y - 0.8, z0))
+    return single_solid(cap.fuse([flange, stem]), "Power_button")
+
+
+BOARD_GROUPS = ("glass", "lcd", "pcb", "usb", "header", "standoffs", "keys", "sd", "spkconn", "batconn", "parts")
+
+
+def load_board(here):
+    refs = {}
+    for g in BOARD_GROUPS:
+        f = os.path.join(here, "ref", f"board_{g}.brep")
+        if not os.path.exists(f):
+            raise RuntimeError(f"Missing {f}. Run ref/extract_board.py once (see its docstring).")
+        s = Part.Shape()
+        s.read(f)
+        refs["Board_" + g] = s
+    return refs
+
+
+def lowest_finder(board):
+    boxes = [s.BoundBox for r in board.values() for s in r.Solids]
+
+    def lowest(x0, x1, y0, y1):
+        zs = [b.ZMin for b in boxes if b.XMax > x0 and b.XMin < x1 and b.YMax > y0 and b.YMin < y1]
+        return min(zs)
+    return lowest
+
+
+def build_battery(p, d):
+    return Part.makeBox(p["bat_w"], p["bat_l"], p["bat_t"] + p["bat_swell"], V(d["bat_x0"], d["bat_y0"], d["bat_bottom"]))
+
+
+def build_lra(p, d):
+    return Part.makeBox(p["lra_w"], p["lra_l"], p["lra_t"], V(d["lra_x0"], d["lra_y0"], d["floor_z"]))
+
+
+def build_driver(p, d):
+    return Part.makeBox(p["drv_w"], p["drv_l"], p["drv_t"], V(d["drv_x0"], d["drv_y0"], d["drv_bottom"]))
+
+
+def build_speaker(p, d):
+    return Part.makeBox(p["spk_w"], p["spk_l"], p["spk_t"], V(d["spk_x0"], d["spk_y0"], d["spk_bottom"]))
+
+
+# --------------------------------------------------------------------- checks
+def bbox_gap(a, b):
+    """Distance between two bounding boxes (0 if they touch or overlap): a lower bound on the true gap."""
+    dx = max(a.XMin - b.XMax, b.XMin - a.XMax, 0.0)
+    dy = max(a.YMin - b.YMax, b.YMin - a.YMax, 0.0)
+    dz = max(a.ZMin - b.ZMax, b.ZMin - a.ZMax, 0.0)
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+
+
+def case_zones(p, d):
+    """Boxes holding every bit of case material inside the glass-pocket footprint (the walls are outside it)."""
+    pw, pl, fz = d["pocket_w"] / 2, d["pocket_l"] / 2, d["floor_z"]
+    rib_top = max(p["bat_rib_h"], p["spk_pad_h"] + p["spk_rib_h"])
+    zones = [Part.makeBox(2 * pw, 2 * pl, rib_top + 0.2, V(-pw, -pl, fz - 0.2)).BoundBox]  # floor + ribs
+    for x, y in d["standoffs"]:
+        zones.append(Part.makeBox(p["boss_d"], p["boss_d"], p["standoff_z"] - fz + 0.05,
+                                  V(x - p["boss_d"] / 2, y - p["boss_d"] / 2, fz)).BoundBox)
+    for x in d["usb_ports"]:
+        bw, bh = p["plug_w"] + 2.0, p["plug_h"] + 2.0
+        zones.append(Part.makeBox(bw, d["usb_web_in"] + pl + 0.05, bh, V(x - bw / 2, -pl, p["usb_z"] - bh / 2)).BoundBox)
+    zones.append(lanyard_backing(d).BoundBox)
+    return zones
+
+
+def validate(parts, board, battery, speaker, p, d, extras=None):
+    """Exact booleans and distances, but only against vendor solids a bounding-box test can't rule out."""
+    pw, pl = d["pocket_w"] / 2, d["pocket_l"] / 2
+    zones = case_zones(p, d)
+    solids = [(rn, s) for rn, r in board.items() for s in r.Solids]
+
+    def near_case(bb, margin):
+        if bb.XMin < -pw + margin or bb.XMax > pw - margin or bb.YMin < -pl + margin or bb.YMax > pl - margin:
+            return True  # reaches towards the walls
+        if bb.ZMin < d["floor_z"] + margin:
+            return True
+        return any(bbox_gap(bb, z) < margin for z in zones)
+
+    report = {"macro_version": VERSION, "overall_mm": [round(d["W"], 2), round(parts["Case"].BoundBox.YLength, 2), round(d["D"], 2)],
+              "stack_mm": {"glass_face": d["top"], "lowest_part_over_battery": round(d["bat_ceiling"], 3),
+                           "battery_top": round(d["bat_top"], 3), "lowest_part_over_speaker": round(d["spk_ceiling"], 3),
+                           "speaker_top": round(d["spk_top"], 3), "speaker_face": round(d["spk_bottom"], 3),
+                           "floor_inside": round(d["floor_z"], 3), "back": round(d["back"], 3)},
+              "battery_box_mm": [round(d["bat_x0"], 2), round(d["bat_x1"], 2), round(d["bat_y0"], 2), round(d["bat_y1"], 2)],
+              "speaker_box_mm": [round(d["spk_x0"], 2), round(d["spk_x1"], 2), round(d["spk_y0"], 2), round(d["spk_y1"], 2)],
+              "screw": {"tip_z": round(d["screw_tip"], 2), "thread_engagement_mm": round(d["screw_engage"], 2)},
+              "parts": {}, "overlaps_mm3": {}, "min_clearance_mm": {}, "design_rules": design_rules(p, d)}
+    for n, s in parts.items():
+        bb = s.BoundBox
+        report["parts"][n] = {"valid": s.isValid(), "solids": len(s.Solids), "volume_cm3": round(s.Volume / 1000, 3),
+                              "bbox_mm": [round(bb.XLength, 2), round(bb.YLength, 2), round(bb.ZLength, 2)]}
+    report["overlaps_mm3"]["Case / Power_button"] = round(parts["Case"].common(parts["Power_button"]).Volume, 3)
+    report["overlaps_mm3"]["Case / Battery"] = round(parts["Case"].common(battery).Volume, 3)
+    report["overlaps_mm3"]["Case / Speaker"] = round(parts["Case"].common(speaker).Volume, 3)
+    report["overlaps_mm3"]["Battery / Speaker"] = round(battery.common(speaker).Volume, 3)
+
+    def note(pn, rn, v, dist):
+        key = f"{pn} / {rn}"
+        if v > 1e-3:
+            report["overlaps_mm3"][key] = round(report["overlaps_mm3"].get(key, 0) + v, 3)
+        report["min_clearance_mm"][key] = round(min(report["min_clearance_mm"].get(key, 1e9), dist), 3)
+
+    # Case: exact check of every vendor solid near the walls, floor, bosses or port walls.
+    case, checked = parts["Case"], 0
+    for rn, s in solids:
+        if not near_case(s.BoundBox, 1.0):
+            continue
+        checked += 1
+        note("Case", rn, case.common(s).Volume, case.distToShape(s)[0])
+    report["case_solids_checked"] = checked
+
+    # Power button and battery are small, so a bbox prefilter keeps this quick.
+    extras = extras or {}
+    for n, x in extras.items():
+        report["overlaps_mm3"][f"Case / {n}"] = round(parts["Case"].common(x).Volume, 3)
+    for pn, ps in [("Power_button", parts["Power_button"]), ("Battery", battery), ("Speaker", speaker)] + list(extras.items()):
+        pb = ps.BoundBox
+        for rn, s in solids:
+            gap = bbox_gap(pb, s.BoundBox)
+            if gap > 3.0:
+                continue
+            v = ps.common(s).Volume if gap < 1e-6 else 0.0
+            dist = ps.distToShape(s)[0] if (pn == "Power_button" or gap < 1e-6) else gap
+            note(pn, rn, v, dist)
+    report["min_clearance_mm"]["Battery / Case"] = round(battery.distToShape(case)[0], 3)
+    report["min_clearance_mm"]["Speaker / Case"] = round(speaker.distToShape(case)[0], 3)
+    report["min_clearance_mm"]["Power_button / Case"] = round(parts["Power_button"].distToShape(case)[0], 3)
+    bad = [k for k, v in report["overlaps_mm3"].items() if v > 0.001]
+    if report["min_clearance_mm"].get("Case / Board_standoffs", 1) > 0.05:
+        bad.append("Bosses do not reach the standoffs (gap over 0.05 mm)")
+    bad += [r["rule"] for r in report["design_rules"] if not r["ok"]]
+    report["problems"] = bad
+    report["note"] = ("Checked against Waveshare's STEP model and boxes for the battery and speaker. "
+                      "Print a fit test before the final print.")
+    return report
+
+
+# --------------------------------------------------------------------- document / export
+def set_shape(doc, name, shape, group=None, color=None, transparency=0):
+    obj = doc.getObject(name)
+    if obj is None:
+        obj = doc.addObject("Part::Feature", name)
+        if group is not None:
+            group.addObject(obj)
+    obj.Shape = shape
+    if App.GuiUp:
+        try:
+            obj.ViewObject.ShapeColor = color or (0.5, 0.5, 0.5)
+            obj.ViewObject.Transparency = transparency
+        except Exception as exc:
+            App.Console.PrintWarning(f"Could not style {name}: {exc}\n")
+    return obj
+
+
+def print_orientation(shape):
+    s = shape.copy()
+    bb = s.BoundBox
+    s.translate(V(-(bb.XMin + bb.XMax) / 2, -(bb.YMin + bb.YMax) / 2, -bb.ZMin))  # both print on their -Z face
+    return s
+
+
+def export(doc, parts, out):
+    import Import
+    import MeshPart
+    os.makedirs(os.path.join(out, "step"), exist_ok=True)
+    os.makedirs(os.path.join(out, "stl"), exist_ok=True)
+    for n, s in parts.items():
+        s.exportStep(os.path.join(out, "step", n + ".step"))
+        mesh = MeshPart.meshFromShape(Shape=print_orientation(s), LinearDeflection=0.02, AngularDeflection=0.2)
+        mesh.write(os.path.join(out, "stl", n + ".stl"))
+    names = list(parts) + ["Battery", "Speaker"] + [n for n in ("LRA", "Haptic_driver") if doc.getObject(n)] \
+        + [f"Board_{g}" for g in BOARD_GROUPS if g != "parts"]
+    Import.export([doc.getObject(n) for n in names], os.path.join(out, "step", "RevD_Case_Assembly.step"))
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+    doc = App.ActiveDocument if (App.ActiveDocument and App.ActiveDocument.getObject("Params")
+                                 and App.ActiveDocument.Name.startswith(DOC_NAME)) else None
+    if doc is None:
+        doc = App.newDocument(DOC_NAME)
+    sheet, p = load_params(doc)
+    board = load_board(here)
+    d = derive(p, lowest_finder(board))
+    parts = {"Case": build_case(p, d), "Power_button": build_power_button(p, d)}
+    battery = build_battery(p, d)
+    speaker = build_speaker(p, d)
+    extras = {"LRA": build_lra(p, d), "Haptic_driver": build_driver(p, d)} if p["haptics"] >= 0.5 else {}
+
+    grp = doc.getObject("Board") or doc.addObject("App::DocumentObjectGroup", "Board")
+    set_shape(doc, "Case", parts["Case"], color=(0.20, 0.21, 0.23))
+    set_shape(doc, "Power_button", parts["Power_button"], color=(0.55, 0.57, 0.60))
+    set_shape(doc, "Battery", battery, group=grp, color=(0.85, 0.62, 0.18), transparency=40)
+    set_shape(doc, "Speaker", speaker, group=grp, color=(0.15, 0.15, 0.16), transparency=40)
+    for n, x in extras.items():
+        set_shape(doc, n, x, group=grp, color=(0.75, 0.6, 0.2) if n == "LRA" else (0.1, 0.35, 0.6), transparency=30)
+    for n, s in board.items():
+        set_shape(doc, n, s, group=grp, color=(0.25, 0.55, 0.75), transparency=60)
+
+    sheet.set("F1", "Derived (read-only)")
+    sheet.setStyle("F1", "bold")
+    rows = [("Width (X)", round(d["W"], 2)), ("Length (Y)", round(parts["Case"].BoundBox.YLength, 2)), ("Thickness", round(d["D"], 2)),
+            ("Battery top Z", round(d["bat_top"], 2)), ("Back face Z", round(d["back"], 2)),
+            ("Screw tip Z", round(d["screw_tip"], 2)), ("Thread engagement", round(d["screw_engage"], 2)),
+            ("Speaker top Z", round(d["spk_top"], 2)), ("POWER button at Y", d["power_y"])]
+    for i, (k, v) in enumerate(rows, start=2):
+        sheet.set(f"F{i}", k)
+        sheet.set(f"G{i}", str(v))
+    doc.recompute()
+
+    report = validate(parts, board, battery, speaker, p, d, extras)
+    out = os.path.join(here, "out")
+    os.makedirs(out, exist_ok=True)
+    doc.saveAs(os.path.join(out, DOC_NAME + ".FCStd"))
+    for f in os.listdir(out):
+        if f.endswith(".FCBak"):
+            os.remove(os.path.join(out, f))
+    export(doc, parts, out)
+    with open(os.path.join(out, "validation.json"), "w") as f:
+        json.dump(report, f, indent=2)
+    if App.GuiUp:
+        try:
+            import FreeCADGui as Gui
+            Gui.getDocument(doc.Name).activeView().viewIsometric()
+            Gui.SendMsgToActiveView("ViewFit")
+        except Exception:
+            pass
+    summary = (f"Rev D case {d['W']:.1f} x {parts['Case'].BoundBox.YLength:.1f} x {d['D']:.1f} mm; "
+               f"problems: {report['problems'] or 'none'}\nOutput: {out}\n")
+    App.Console.PrintMessage(summary)
+    print(summary)
+    return report
+
+
+main()

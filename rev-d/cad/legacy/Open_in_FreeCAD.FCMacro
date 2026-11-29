@@ -1,0 +1,21 @@
+# Choose either variant folder. Imports actual solids; no constraint history.
+import FreeCAD as App, FreeCADGui as Gui, Part, os
+from PySide import QtWidgets
+folder=QtWidgets.QFileDialog.getExistingDirectory(None,'Select Compact_transplant or Intact_scanner folder')
+if folder:
+    doc=App.newDocument('IoT_Handheld_RevD')
+    for filename in sorted(os.listdir(folder)):
+        if not filename.endswith('.step') or filename=='Assembly.step': continue
+        name=filename[:-5]
+        obj=doc.addObject('Part::Feature',name)
+        obj.Shape=Part.read(os.path.join(folder,filename))
+        if name.endswith('_reference'):
+            obj.ViewObject.ShapeColor=(0.20,0.52,0.65)
+            obj.ViewObject.Transparency=65
+            obj.Visibility=False
+        elif name=='Scanner_blank_insert': obj.Visibility=False
+        else: obj.ViewObject.ShapeColor=(0.20,0.21,0.23)
+    doc.recompute()
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+    doc.saveAs(os.path.join(folder,'IoT_Handheld_RevD.FCStd'))

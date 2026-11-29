@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+set(IDF_TARGET esp32p4)
+set(COMPONENTS main)
+set(PROJECT_VER "0.1-dev")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(rev_d_panel)

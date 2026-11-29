@@ -1,0 +1,189 @@
+{
+  "macro_version": "4.0",
+  "overall_mm": [
+    74.4,
+    130.6,
+    22.82
+  ],
+  "stack_mm": {
+    "glass_face": 3.0,
+    "lowest_part_over_battery": -7.12,
+    "battery_top": -7.42,
+    "lowest_part_over_speaker": -7.85,
+    "speaker_top": -9.72,
+    "speaker_face": -16.72,
+    "floor_inside": -18.22,
+    "back": -19.82
+  },
+  "battery_box_mm": [
+    -24.2,
+    11.8,
+    -32.82,
+    32.18
+  ],
+  "speaker_box_mm": [
+    -14.0,
+    14.0,
+    -62.92,
+    -34.92
+  ],
+  "screw": {
+    "tip_z": -3.82,
+    "thread_engagement_mm": 4.81
+  },
+  "parts": {
+    "Case": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 30.15,
+      "bbox_mm": [
+        74.4,
+        130.6,
+        22.82
+      ]
+    },
+    "Power_button": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 0.072,
+      "bbox_mm": [
+        4.8,
+        9.0,
+        3.9
+      ]
+    }
+  },
+  "overlaps_mm3": {
+    "Case / Power_button": 0.0,
+    "Case / Battery": 0.0,
+    "Case / Speaker": 0.0,
+    "Battery / Speaker": 0.0,
+    "Case / LRA": 0.0,
+    "Case / Haptic_driver": 0.0
+  },
+  "min_clearance_mm": {
+    "Case / Board_glass": 0.25,
+    "Case / Board_usb": 0.162,
+    "Case / Board_standoffs": 0.028,
+    "Case / Board_parts": 1.738,
+    "Power_button / Board_glass": 4.85,
+    "Power_button / Board_lcd": 1.591,
+    "Power_button / Board_pcb": 1.513,
+    "Power_button / Board_keys": 0.255,
+    "Battery / Board_glass": 2.12,
+    "Battery / Board_lcd": 2.42,
+    "Battery / Board_pcb": 2.82,
+    "Battery / Board_header": 0.325,
+    "Battery / Board_batconn": 1.829,
+    "Battery / Board_parts": 0.3,
+    "Speaker / Board_usb": 1.87,
+    "Battery / Case": 0.3,
+    "Speaker / Case": 0.0,
+    "Power_button / Case": 0.0
+  },
+  "design_rules": [
+    {
+      "rule": "Screw tip stays below the top of the standoff thread",
+      "ok": true,
+      "detail": "tip z -3.82 vs thread top -3.1"
+    },
+    {
+      "rule": "Screw engages at least 2.5 mm of thread",
+      "ok": true,
+      "detail": "4.81 mm"
+    },
+    {
+      "rule": "Battery stays clear of the 2x20 header (X)",
+      "ok": true,
+      "detail": "battery edge -24.2 vs header -24.525"
+    },
+    {
+      "rule": "Battery fits inside the walls",
+      "ok": true,
+      "detail": "battery X ..11.80, Y ..32.18"
+    },
+    {
+      "rule": "Battery clears the screw bosses",
+      "ok": true,
+      "detail": "18.90 mm"
+    },
+    {
+      "rule": "Battery stays essentially clear of the Wi-Fi antenna (corner overlap under 3 mm)",
+      "ok": true,
+      "detail": "overlap 2.2 x 0.0 mm, about 10 mm below the module"
+    },
+    {
+      "rule": "Speaker clears the screw bosses",
+      "ok": true,
+      "detail": "speaker X -14.00..14.00"
+    },
+    {
+      "rule": "Grille stays inside the speaker seat frame",
+      "ok": true,
+      "detail": "grille 20.0 vs opening 22.0"
+    },
+    {
+      "rule": "LRA fits under the board",
+      "ok": true,
+      "detail": "LRA top -14.42 vs lowest part above -5.00"
+    },
+    {
+      "rule": "LRA cradle stays off the Wi-Fi antenna",
+      "ok": true,
+      "detail": "cradle X ..8.60 vs antenna from 9.6"
+    },
+    {
+      "rule": "Driver board fits under the board",
+      "ok": true,
+      "detail": "driver top -13.12 vs lowest part above -8.00"
+    },
+    {
+      "rule": "Driver bay and LRA cradle don't overlap",
+      "ok": true,
+      "detail": "gap 0.10 mm"
+    },
+    {
+      "rule": "Haptics stay past the battery bay",
+      "ok": true,
+      "detail": "from Y 34.00 vs battery ribs to 33.88"
+    },
+    {
+      "rule": "LRA cradle clears the screw bosses",
+      "ok": true,
+      "detail": "17.20 mm"
+    },
+    {
+      "rule": "Driver bay clears the screw bosses",
+      "ok": true,
+      "detail": "0.50 mm"
+    },
+    {
+      "rule": "Speaker fits under the board",
+      "ok": true,
+      "detail": "speaker top -9.72 vs lowest part above -7.85"
+    },
+    {
+      "rule": "Plug recess lets a standard plug seat (mouth within 0.8 mm of the recess floor)",
+      "ok": true,
+      "detail": "0.60 mm"
+    },
+    {
+      "rule": "Plug recesses do not merge",
+      "ok": true,
+      "detail": "web 5.15 mm"
+    },
+    {
+      "rule": "POWER button travel stays outside the wall",
+      "ok": true,
+      "detail": "proud 0.6 vs travel 0.50 (gap + 0.25 switch stroke)"
+    },
+    {
+      "rule": "Button flange overlaps the hole on both ends",
+      "ok": true,
+      "detail": "flange 9.0 vs hole 7.0"
+    }
+  ],
+  "case_solids_checked": 17,
+  "problems": [],
+  "note": "Checked against Waveshare's STEP model and boxes for the battery and speaker. Print a fit test before the final print."
+}

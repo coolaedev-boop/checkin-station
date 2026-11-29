@@ -1,0 +1,12 @@
+dependencies:
+  idf: "==5.5.5"
+  lvgl/lvgl: "9.5.0"
+  waveshare/esp32_p4_wifi6_touch_lcd_5: "1.0.4"
+  waveshare/esp_lcd_hx8394: "2.1.0"
+  joltwallet/littlefs: "^1.23.3"
+  # Wi-Fi and Bluetooth run on the board's ESP32-C6, reached over SDIO through ESP-Hosted.
+  # Same versions as Waveshare's 04_wifistation example on IDF 5.5, so the host side
+  # matches the C6 firmware the board ships with. Its SDIO pins are the component defaults.
+  espressif/esp_hosted: "1.4.*"
+  espressif/esp_wifi_remote: "0.14.*"
+  h2zero/esp-nimble-cpp: "^2.3.1"

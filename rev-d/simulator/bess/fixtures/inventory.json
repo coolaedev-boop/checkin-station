@@ -1,0 +1,15 @@
+{"ok":true,"dataVer":1,
+ "roster":[{"class":"2A","people":["Ava Thompson","Jordan Lee","Malik Brown"]},
+           {"class":"3A","people":["Sam Rivera","Priya Patel"]},
+           {"class":"4A","people":["Noah Kim"]},
+           {"class":"2B","people":["Chris Diaz","Dana Wu"]},
+           {"class":"3B","people":["Eli Moore"]},
+           {"class":"4B","people":["Grace Hall","Leo Park"]}],
+ "projects":["Morning Show","Film Club","Yearbook"],
+ "projectInfo":[{"name":"Morning Show","class":""},{"name":"Film Club","class":""},{"name":"Yearbook","class":"4A"}],
+ "items":[
+  {"barcode":"012345678905","name":"Canon EOS R50 #1","out":false,"holder":"","desc":"Camera, mirrorless, 24 MP with 18-45 mm kit lens","img":"sim-1"},
+  {"barcode":"012345678912","name":"Rode VideoMic GO II","out":false,"holder":"","desc":"Microphone, on-camera shotgun","img":""},
+  {"barcode":"036000291452","name":"Manfrotto Tripod","out":true,"holder":"Dana Wu (2B)","desc":"Tripod, aluminium, fluid head","img":""},
+  {"barcode":"075678164125","name":"Zoom H5 Recorder","out":true,"holder":"Eli Moore (3B)","desc":"Audio recorder, 4 track","img":""}
+ ]}

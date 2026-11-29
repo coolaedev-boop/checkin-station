@@ -1,0 +1,10 @@
+{
+  "name": "bess-figma-assets",
+  "private": true,
+  "description": "Turns the AVTF BESS OS Figma file into LVGL images and fonts for Rev D",
+  "dependencies": {
+    "@fontsource/lexend": "5.2.5",
+    "@resvg/resvg-js": "2.6.2",
+    "lv_font_conv": "1.5.2"
+  }
+}
