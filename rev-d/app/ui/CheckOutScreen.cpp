@@ -11,8 +11,8 @@ using namespace Theme;
 
 namespace CheckOutScreen {
 namespace {
-constexpr int32_t X = CARD_X, Y = CARD_Y;
-constexpr int32_t ROW_W = 650, ROW_H = 64, ROW_GAP = 12;    // Figma "Item Name" rows, 76 px apart
+constexpr int32_t ROW_H = 64, ROW_GAP = 12;                 // Figma "Item Name" rows, 76 px apart
+int32_t rowW() { return portrait() ? 600 : 650; }
 
 lv_obj_t*   g_list = nullptr;
 lv_obj_t*   g_empty = nullptr;
@@ -112,7 +112,7 @@ void rebuild() {
   for (size_t i = 0; i < cart.size(); ++i) {
     lv_obj_t* row = lv_button_create(g_list);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, ROW_W, ROW_H);
+    lv_obj_set_size(row, rowW(), ROW_H);
     lv_obj_set_style_bg_color(row, color(ROW), 0);
     lv_obj_set_style_bg_color(row, color(PRESSED), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
@@ -122,7 +122,7 @@ void rebuild() {
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     lv_obj_add_event_cb(row, onRow, LV_EVENT_CLICKED, reinterpret_cast<void*>(i));
     lv_obj_add_event_cb(row, [](lv_event_t*) { Haptics::play(Haptics::Effect::Tick); }, LV_EVENT_PRESSED, nullptr);
-    lv_obj_t* name = text(row, names[i].c_str(), F_REG_24, INK, 24, 0, 480);
+    lv_obj_t* name = text(row, names[i].c_str(), F_REG_24, INK, 24, 0, rowW() - 170);
     lv_obj_align(name, LV_ALIGN_LEFT_MID, 24, 0);
     lv_obj_t* remove = button(row, Btn::Outline, "Remove", 0, 0, 116, 40, F_REG_20, onRemove, reinterpret_cast<void*>(i));
     lv_obj_align(remove, LV_ALIGN_RIGHT_MID, -12, 0);
@@ -137,18 +137,27 @@ void rebuild() {
 }  // namespace
 
 void build(lv_obj_t* scr) {
+  // Landscape: list left, photo right (Figma "Checkout"). Portrait: photo on top, list under it.
+  const bool P = portrait();
+  const Box  c = card();
+  const int32_t X = c.x, Y = c.y;
+  g_rowsBuilt = false;                        // fresh widgets (first build, or after a turn)
+  g_built.clear();
+  g_highlight = -1;
   text(scr, "Checked Out Items", F_MED_32, INK, X + 36, Y + 30);
-  // Rows 100..316 in the card: three visible, the rest scroll
-  g_list = plain(scr, X + 36, Y + 100, ROW_W, 3 * ROW_H + 2 * ROW_GAP);
+  // Landscape rows 100..316 in the card: three visible. Portrait: four. The rest scroll.
+  const int32_t listY = P ? 470 : 100, rows = P ? 4 : 3;
+  g_list = plain(scr, X + 36, Y + listY, rowW(), rows * ROW_H + (rows - 1) * ROW_GAP);
   lv_obj_add_flag(g_list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(g_list, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(g_list, LV_SCROLLBAR_MODE_OFF);
   lv_obj_set_flex_flow(g_list, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(g_list, ROW_GAP, 0);
-  g_empty = text(scr, "Scan the items you're borrowing. They'll line up here.", F_REG_24, MUTED, X + 36, Y + 120, 650,
-                 LV_LABEL_LONG_MODE_WRAP);
-  g_photo  = photoWell(scr);
-  g_button = button(scr, Btn::Primary, "Check Out", X + 47, Y + 341, 330, 64, F_REG_22, onCheckOut);
+  g_empty = text(scr, "Scan the items you're borrowing. They'll line up here.", F_REG_24, MUTED, X + 36, Y + listY + 20,
+                 rowW(), LV_LABEL_LONG_MODE_WRAP);
+  g_photo  = P ? photoWell(scr, X + (c.w - PHOTO_WELL_W) / 2, Y + 90) : photoWell(scr, X + 727, Y + 35);
+  g_button = P ? button(scr, Btn::Primary, "Check Out", X + 36, Y + 830, 600, 72, F_REG_22, onCheckOut)
+               : button(scr, Btn::Primary, "Check Out", X + 47, Y + 341, 330, 64, F_REG_22, onCheckOut);
   rebuild();
 }
 

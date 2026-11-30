@@ -2,45 +2,39 @@
 #include "assets.h"
 
 extern const uint8_t bess_asset_bg_app[];
-lv_image_dsc_t img_bg_app = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 1280, .h = 720, .stride = 2560},
-    .data_size = 1843200,
-    .data = bess_asset_bg_app,
+const bess_packed_image_t zimg_bg_app = {
+    .w = 1280, .h = 720, .cf = LV_COLOR_FORMAT_RGB565, .stride = 2560, .size = 1843200, .zsize = 38490,
+    .z = bess_asset_bg_app,
 };
 
 extern const uint8_t bess_asset_tabs_check_in[];
-lv_image_dsc_t img_tabs_check_in = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 450, .h = 200, .stride = 900},
-    .data_size = 180000,
-    .data = bess_asset_tabs_check_in,
+const bess_packed_image_t zimg_tabs_check_in = {
+    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 9170,
+    .z = bess_asset_tabs_check_in,
 };
 
 extern const uint8_t bess_asset_tabs_check_out[];
-lv_image_dsc_t img_tabs_check_out = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 450, .h = 200, .stride = 900},
-    .data_size = 180000,
-    .data = bess_asset_tabs_check_out,
+const bess_packed_image_t zimg_tabs_check_out = {
+    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 9085,
+    .z = bess_asset_tabs_check_out,
 };
 
 extern const uint8_t bess_asset_tabs_none[];
-lv_image_dsc_t img_tabs_none = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 450, .h = 200, .stride = 900},
-    .data_size = 180000,
-    .data = bess_asset_tabs_none,
+const bess_packed_image_t zimg_tabs_none = {
+    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 8067,
+    .z = bess_asset_tabs_none,
 };
 
 extern const uint8_t bess_asset_bg_signin[];
-lv_image_dsc_t img_bg_signin = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 1280, .h = 720, .stride = 2560},
-    .data_size = 1843200,
-    .data = bess_asset_bg_signin,
+const bess_packed_image_t zimg_bg_signin = {
+    .w = 1280, .h = 720, .cf = LV_COLOR_FORMAT_RGB565, .stride = 2560, .size = 1843200, .zsize = 57387,
+    .z = bess_asset_bg_signin,
 };
 
 extern const uint8_t bess_asset_bg_loading[];
-lv_image_dsc_t img_bg_loading = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 1280, .h = 632, .stride = 2560},
-    .data_size = 1617920,
-    .data = bess_asset_bg_loading,
+const bess_packed_image_t zimg_bg_loading = {
+    .w = 1280, .h = 632, .cf = LV_COLOR_FORMAT_RGB565, .stride = 2560, .size = 1617920, .zsize = 10129,
+    .z = bess_asset_bg_loading,
 };
 
 extern const uint8_t bess_asset_logo_group[];
@@ -55,6 +49,42 @@ lv_image_dsc_t img_loading_text = {
     .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 434, .h = 120, .stride = 434},
     .data_size = 52080,
     .data = bess_asset_loading_text,
+};
+
+extern const uint8_t bess_asset_bg_app_p[];
+const bess_packed_image_t zimg_bg_app_p = {
+    .w = 720, .h = 1280, .cf = LV_COLOR_FORMAT_RGB565, .stride = 1440, .size = 1843200, .zsize = 30597,
+    .z = bess_asset_bg_app_p,
+};
+
+extern const uint8_t bess_asset_tabs_check_in_p[];
+const bess_packed_image_t zimg_tabs_check_in_p = {
+    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 9018,
+    .z = bess_asset_tabs_check_in_p,
+};
+
+extern const uint8_t bess_asset_tabs_check_out_p[];
+const bess_packed_image_t zimg_tabs_check_out_p = {
+    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 9027,
+    .z = bess_asset_tabs_check_out_p,
+};
+
+extern const uint8_t bess_asset_tabs_none_p[];
+const bess_packed_image_t zimg_tabs_none_p = {
+    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 8125,
+    .z = bess_asset_tabs_none_p,
+};
+
+extern const uint8_t bess_asset_bg_signin_p[];
+const bess_packed_image_t zimg_bg_signin_p = {
+    .w = 720, .h = 1280, .cf = LV_COLOR_FORMAT_RGB565, .stride = 1440, .size = 1843200, .zsize = 41224,
+    .z = bess_asset_bg_signin_p,
+};
+
+extern const uint8_t bess_asset_bg_loading_p[];
+const bess_packed_image_t zimg_bg_loading_p = {
+    .w = 720, .h = 1172, .cf = LV_COLOR_FORMAT_RGB565, .stride = 1440, .size = 1687680, .zsize = 9533,
+    .z = bess_asset_bg_loading_p,
 };
 
 extern const uint8_t bess_asset_ic_bluetooth[];

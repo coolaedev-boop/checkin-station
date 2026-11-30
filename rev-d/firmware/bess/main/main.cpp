@@ -7,6 +7,7 @@
 //  The app itself (app/core, app/ui) is shared with the Mac simulator.
 // ============================================================================
 #include "Boot.h"
+#include "Display.h"
 #include "Platform.h"
 #include "Ui.h"
 #include "bsp/esp-bsp.h"
@@ -21,6 +22,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include "zlib.h"
 
 namespace {
 constexpr char TAG[] = "bess";
@@ -42,7 +44,70 @@ void bootTask(void*) {
   Boot::run();
   vTaskDelete(nullptr);
 }
+// ---- Turning the screen -------------------------------------------------------------
+// The adapter draws the UI turned by the PPA (patched for runtime changes: see
+// components/esp_lvgl_adapter/PATCHED.md). It doesn't turn touch, so the GT911 runs with no
+// swap/mirror (it reports panel coordinates, 720 x 1280) and this maps them per angle:
+// the inverse of the adapter's display_coord_to_phy().
+lv_indev_read_cb_t        g_touchRead = nullptr;
+esp_lv_adapter_rotation_t g_rotation = ESP_LV_ADAPTER_ROTATE_270;
+constexpr int32_t         PANEL_W = 720, PANEL_H = 1280;
+
+void touchRead(lv_indev_t* indev, lv_indev_data_t* data) {
+  g_touchRead(indev, data);
+  int32_t px = data->point.x, py = data->point.y, x = px, y = py;
+  px = px < 0 ? 0 : px >= PANEL_W ? PANEL_W - 1 : px;
+  py = py < 0 ? 0 : py >= PANEL_H ? PANEL_H - 1 : py;
+  switch (g_rotation) {
+    case ESP_LV_ADAPTER_ROTATE_90:  x = py;                y = PANEL_W - 1 - px; break;
+    case ESP_LV_ADAPTER_ROTATE_180: x = PANEL_W - 1 - px;  y = PANEL_H - 1 - py; break;
+    case ESP_LV_ADAPTER_ROTATE_270: x = PANEL_H - 1 - py;  y = px;               break;
+    default:                        x = px;                y = py;               break;
+  }
+  data->point.x = x;
+  data->point.y = y;
+}
+
+void wrapTouch() {
+  for (lv_indev_t* in = lv_indev_get_next(nullptr); in; in = lv_indev_get_next(in)) {
+    if (lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER || g_touchRead) continue;
+    g_touchRead = lv_indev_get_read_cb(in);
+    lv_indev_set_read_cb(in, touchRead);
+  }
+}
+
+esp_lv_adapter_rotation_t adapterRotation(Orientation o) {
+  switch (o) {
+    case Orientation::Landscape:        return ESP_LV_ADAPTER_ROTATE_270;   // the board's header end at the top
+    case Orientation::LandscapeFlipped: return ESP_LV_ADAPTER_ROTATE_90;
+    case Orientation::Portrait:         return ESP_LV_ADAPTER_ROTATE_180;
+    case Orientation::PortraitFlipped:  return ESP_LV_ADAPTER_ROTATE_0;
+  }
+  return ESP_LV_ADAPTER_ROTATE_270;
+}
 }  // namespace
+
+bool Display::setOrientation(Orientation o) {           // LVGL task, lock held
+  lv_display_t* disp = lv_display_get_default();
+  const esp_lv_adapter_rotation_t r = adapterRotation(o);
+  if (!disp) return false;
+  if (r != g_rotation) {
+    const esp_err_t err = esp_lv_adapter_set_rotation(disp, r);
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "rotation %d: %s", int(r), esp_err_to_name(err));
+      return false;
+    }
+    g_rotation = r;
+  }
+  lv_obj_invalidate(lv_screen_active());                 // a 180 degree turn keeps the size: redraw anyway
+  lv_obj_invalidate(lv_layer_top());
+  return true;
+}
+
+bool Platform::inflate(const uint8_t* z, size_t zLen, uint8_t* out, size_t outLen) {
+  uLongf n = outLen;
+  return uncompress(out, &n, z, zLen) == Z_OK && n == outLen;
+}
 
 // ---- Platform (app/services/Platform.h) ----------------------------------------------
 uint32_t    Platform::millis() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
@@ -77,9 +142,9 @@ extern "C" void app_main() {
   // must match: the adapter draws logical (x,y) at panel (y, 1279-x) for 270, so touch needs
   // y mirrored (on the 1280 axis) and then x/y swapped. For 90 it would be mirror_x + swap.
   cfg.rotation        = ESP_LV_ADAPTER_ROTATE_270;
-  cfg.touch_flags.swap_xy  = 1;
+  cfg.touch_flags.swap_xy  = 0;                         // raw panel coordinates: touchRead() turns them
   cfg.touch_flags.mirror_x = 0;
-  cfg.touch_flags.mirror_y = 1;
+  cfg.touch_flags.mirror_y = 0;
   // Rotated in small chunks by the PPA as they're drawn, with three frame buffers (no tearing).
   // Needs the PPA hang fix in firmware/patches (build.sh applies it). DOUBLE_DIRECT also works
   // but rotates every change twice and waits for vsync: about 3x slower on full redraws.
@@ -91,6 +156,7 @@ extern "C" void app_main() {
   // Not bsp_display_lock(): BSP 1.0.4 returns esp_lv_adapter_lock()'s esp_err_t as a bool, so it
   // says "false" exactly when it got the lock (ESP_OK is 0), and the lock is then never released.
   if (esp_lv_adapter_lock(-1) == ESP_OK) {
+    wrapTouch();
     Ui::begin();                                                        // loading screen on the next frame
     esp_lv_adapter_unlock();
   } else {

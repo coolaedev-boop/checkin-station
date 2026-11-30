@@ -12,7 +12,8 @@ using namespace Theme;
 
 namespace WifiScreen {
 namespace {
-constexpr int32_t X = CARD_X, Y = CARD_Y;
+// Landscape: 3 rows visible, Scan top right of the card. Portrait: 7 rows (two-line rows).
+int32_t listH() { const int32_t n = portrait() ? 7 : 3; return n * listRowH() + (n - 1) * LIST_GAP; }
 
 lv_obj_t*                g_list = nullptr;
 lv_obj_t*                g_scan = nullptr;
@@ -117,16 +118,20 @@ bool sameRows(const std::vector<WifiNetwork>& a, const std::vector<WifiNetwork>&
 }  // namespace
 
 void build(lv_obj_t* scr) {
+  const Box c = card();
+  const int32_t X = c.x, Y = c.y;
+  g_items.clear();                                // fresh widgets: the list is rebuilt on the next refresh
+  g_listedOn = "\x01";
   text(scr, "WiFi Options", F_MED_32, INK, X + 28, Y + 22);
-  g_scan   = button(scr, Btn::Primary, "Scan", X + 930, Y + 18, 178, 52, F_REG_20, onScan);
-  g_status = text(scr, "", F_REG_20, MUTED, X + 28, Y + 86, 880);
-  g_list = plain(scr, X + 28, Y + 134, LIST_ROW_W, 3 * LIST_ROW_H + 2 * LIST_GAP);
+  g_scan   = button(scr, Btn::Primary, "Scan", X + c.w - 206, Y + 18, 178, 52, F_REG_20, onScan);
+  g_status = text(scr, "", F_REG_20, MUTED, X + 28, Y + 86, c.w - 56);
+  g_list = plain(scr, X + 28, Y + 134, listRowW(), listH());
   lv_obj_add_flag(g_list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(g_list, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(g_list, LV_SCROLLBAR_MODE_OFF);
   lv_obj_set_flex_flow(g_list, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(g_list, LIST_GAP, 0);
-  button(scr, Btn::Outline, "Back", X + 28, Y + 376, 150, 40, F_REG_20, onBack);
+  button(scr, Btn::Outline, "Back", X + 28, Y + (portrait() ? 830 : 376), 150, 40, F_REG_20, onBack);
 }
 
 void onShow() {
@@ -164,7 +169,7 @@ bool refreshList() {
     const bool connected = net.ssid == on;
     lv_obj_t* r = listRow(g_list, net.ssid.c_str(), infoText(net).c_str(), connected, connected);
     lv_obj_add_event_cb(r, onPicked, LV_EVENT_CLICKED, reinterpret_cast<void*>(i));
-    if (connected && s.hasSaved) button(r, Btn::Outline, "Forget", 942, 12, 116, 40, F_REG_20, onForget);
+    if (connected && s.hasSaved) button(r, Btn::Outline, "Forget", forgetX(), forgetY(), 116, 40, F_REG_20, onForget);
   }
   if (g_items.empty())
     text(g_list, s.scanning ? "Searching..." : "No networks found. Tap Scan to look again.", F_REG_20, MUTED, 0, 0);

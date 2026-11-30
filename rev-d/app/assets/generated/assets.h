@@ -4,14 +4,28 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-extern lv_image_dsc_t img_bg_app;   /* 1280x720 rgb565, Figma 1025:224 */
-extern lv_image_dsc_t img_tabs_check_in;   /* 450x200 rgb565, Figma 1025:224 */
-extern lv_image_dsc_t img_tabs_check_out;   /* 450x200 rgb565, Figma 1035:758 */
-extern lv_image_dsc_t img_tabs_none;   /* 450x200 rgb565, Figma 1037:89 */
-extern lv_image_dsc_t img_bg_signin;   /* 1280x720 rgb565, Figma 1025:112 */
-extern lv_image_dsc_t img_bg_loading;   /* 1280x632 rgb565, Figma 1017:3 */
+/* A zlib-compressed image: inflate size bytes, then describe them with w/h/cf/stride. */
+typedef struct {
+    uint16_t       w, h;
+    uint8_t        cf;          /* lv_color_format_t */
+    uint32_t       stride, size, zsize;
+    const uint8_t *z;
+} bess_packed_image_t;
+
+extern const bess_packed_image_t zimg_bg_app;   /* 1280x720 rgb565, zlib, Figma 1025:224 */
+extern const bess_packed_image_t zimg_tabs_check_in;   /* 450x200 rgb565, zlib, Figma 1025:224 */
+extern const bess_packed_image_t zimg_tabs_check_out;   /* 450x200 rgb565, zlib, Figma 1035:758 */
+extern const bess_packed_image_t zimg_tabs_none;   /* 450x200 rgb565, zlib, Figma 1037:89 */
+extern const bess_packed_image_t zimg_bg_signin;   /* 1280x720 rgb565, zlib, Figma 1025:112 */
+extern const bess_packed_image_t zimg_bg_loading;   /* 1280x632 rgb565, zlib, Figma 1017:3 */
 extern lv_image_dsc_t img_logo_group;   /* 212x167 rgb565a8, Figma 1035:659 */
 extern lv_image_dsc_t img_loading_text;   /* 434x120 a8, Figma 1025:36 */
+extern const bess_packed_image_t zimg_bg_app_p;   /* 720x1280 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_tabs_check_in_p;   /* 450x200 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_tabs_check_out_p;   /* 450x200 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_tabs_none_p;   /* 450x200 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_bg_signin_p;   /* 720x1280 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_bg_loading_p;   /* 720x1172 rgb565, zlib, Figma portrait */
 extern lv_image_dsc_t img_ic_bluetooth;   /* 20x29 a8, Figma 1025:243 */
 extern lv_image_dsc_t img_ic_wifi;   /* 37x37 a8, Figma 1025:244 */
 extern lv_image_dsc_t img_ic_cloud;   /* 34x34 a8, Figma 1025:249 */

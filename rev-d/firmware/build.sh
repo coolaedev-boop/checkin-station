@@ -26,4 +26,11 @@ else
     defaults="sdkconfig.defaults;sdkconfig.defaults.$profile"
 fi
 build="${REVD_BUILD_ROOT:-$fw/build}/$app-$profile"
-idf.py -B "$build" -D "SDKCONFIG=$build/sdkconfig" -D "SDKCONFIG_DEFAULTS=$defaults" "${@:-build}"
+status=0
+idf.py -B "$build" -D "SDKCONFIG=$build/sdkconfig" -D "SDKCONFIG_DEFAULTS=$defaults" "${@:-build}" || status=$?
+# The component manager writes local components (components/esp_lvgl_adapter) into
+# dependencies.lock with an absolute path; keep this machine's folders out of the repo.
+if [[ -f dependencies.lock ]]; then
+    P="$PWD/" perl -pi -e 's#\Q$ENV{P}\E##g' dependencies.lock
+fi
+exit $status

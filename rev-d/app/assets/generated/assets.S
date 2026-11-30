@@ -39,6 +39,30 @@ BESS_SYM(bess_asset_logo_group):
     .p2align 6
 BESS_SYM(bess_asset_loading_text):
     .incbin "loading_text.bin"
+    .globl BESS_SYM(bess_asset_bg_app_p)
+    .p2align 6
+BESS_SYM(bess_asset_bg_app_p):
+    .incbin "bg_app_p.bin"
+    .globl BESS_SYM(bess_asset_tabs_check_in_p)
+    .p2align 6
+BESS_SYM(bess_asset_tabs_check_in_p):
+    .incbin "tabs_check_in_p.bin"
+    .globl BESS_SYM(bess_asset_tabs_check_out_p)
+    .p2align 6
+BESS_SYM(bess_asset_tabs_check_out_p):
+    .incbin "tabs_check_out_p.bin"
+    .globl BESS_SYM(bess_asset_tabs_none_p)
+    .p2align 6
+BESS_SYM(bess_asset_tabs_none_p):
+    .incbin "tabs_none_p.bin"
+    .globl BESS_SYM(bess_asset_bg_signin_p)
+    .p2align 6
+BESS_SYM(bess_asset_bg_signin_p):
+    .incbin "bg_signin_p.bin"
+    .globl BESS_SYM(bess_asset_bg_loading_p)
+    .p2align 6
+BESS_SYM(bess_asset_bg_loading_p):
+    .incbin "bg_loading_p.bin"
     .globl BESS_SYM(bess_asset_ic_bluetooth)
     .p2align 6
 BESS_SYM(bess_asset_ic_bluetooth):

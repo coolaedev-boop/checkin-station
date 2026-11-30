@@ -35,6 +35,7 @@ lv_obj_t*   g_toastText = nullptr;
 lv_timer_t* g_toastTimer = nullptr;
 lv_obj_t*   g_dialog = nullptr;
 void (*g_onYes)() = nullptr;
+struct { std::string title, body, no, yes; void (*onYes)() = nullptr; } g_lastConfirm;   // to show it again after a turn
 
 lv_obj_t* hitZone(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, lv_event_cb_t cb, uintptr_t user) {
   lv_obj_t* z = plain(parent, x, y, w, h);
@@ -60,21 +61,28 @@ void hideToastCb(lv_timer_t* t) {
 }  // namespace
 
 void build(lv_obj_t* scr) {
-  g_bg = image(scr, &img_bg_app, 0, 0);                         // first: everything draws over it
+  const bool    P = portrait();
+  const int32_t W = screenW(), down = screenH() - 720;   // portrait: bottom-anchored parts move down this far
+  for (int8_t& k : g_okShown) k = -1;                     // fresh widgets: restyle everything once
+  g_batteryShown = INT32_MIN;
+
+  g_bg = image(scr, Backgrounds::get(Bg::App), 0, 0);        // first: everything draws over it
   g_title = text(scr, "", F_REG_24, BLACK, 35, 10);
 
-  // Session pill (Figma "Name, class and project", 832x40 r20 at 172,5)
-  g_session = rect(scr, 172, 5, 832, 40, WHITE, 20);
-  const int32_t lx[3] = {16, 320, 544}, vx[3] = {88, 386, 628}, vw[3] = {206, 132, 184};
+  // Session pill (Figma "Name, class and project", 832x40 r20 at 172,5). Portrait: its own
+  // row under the top bar, full card width.
+  g_session = P ? rect(scr, 24, 58, 672, 40, WHITE, 20) : rect(scr, 172, 5, 832, 40, WHITE, 20);
+  const int32_t LX[2][3] = {{16, 320, 544}, {16, 318, 444}}, VX[2][3] = {{88, 386, 628}, {84, 380, 520}},
+                VW[2][3] = {{206, 132, 184}, {226, 56, 140}};
   const char* names[3] = {"Name:", "Class:", "Project:"};
   for (int i = 0; i < 3; ++i) {
-    text(g_session, names[i], F_REG_18, MUTED, lx[i], 8);
-    g_blanks[i] = rect(g_session, vx[i], 29, vw[i], 1, LINE, 0);
-    g_values[i] = text(g_session, "", F_MED_18, INK, vx[i], 8, vw[i]);
+    text(g_session, names[i], F_REG_18, MUTED, LX[P][i], 8);
+    g_blanks[i] = rect(g_session, VX[P][i], 29, VW[P][i], 1, LINE, 0);
+    g_values[i] = text(g_session, "", F_MED_18, INK, VX[P][i], 8, VW[P][i]);
   }
 
-  // Status: Bluetooth, Wi-Fi, cloud, battery (Figma positions; masks have their own margins)
-  g_status = plain(scr, 1030, 0, 250, 50);
+  // Status: Bluetooth, Wi-Fi, cloud, battery (Figma positions from the right edge; masks have their own margins)
+  g_status = plain(scr, W - 250, 0, 250, 50);
   lv_obj_add_flag(g_status, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(g_status, onTab, LV_EVENT_CLICKED, reinterpret_cast<void*>(uintptr_t(3)));
   g_icons[0] = icon(g_status, &img_ic_bluetooth, 1044 - 3 - 1030, 13 - 3, BLACK);
@@ -85,14 +93,16 @@ void build(lv_obj_t* scr) {
   g_percent = text(g_status, "", F_REG_24, BLACK, 1214 - 1030, 10, 64, LV_LABEL_LONG_MODE_CLIP);
 
   // Bottom tabs: a baked strip per state, with tap zones over the three tab shapes
-  g_tabs = image(scr, &img_tabs_none, 0, 520);
-  g_tabHits[0] = hitZone(scr, 0, 560, 168, 160, onTab, 0);
-  g_tabHits[1] = hitZone(scr, 168, 550, 178, 170, onTab, 1);
-  g_tabHits[2] = hitZone(scr, 346, 575, 100, 145, onTab, 2);
+  g_tabs = image(scr, Backgrounds::get(Bg::TabsNone), 0, 520 + down);
+  g_tabHits[0] = hitZone(scr, 0, 560 + down, 168, 160, onTab, 0);
+  g_tabHits[1] = hitZone(scr, 168, 550 + down, 178, 170, onTab, 1);
+  g_tabHits[2] = hitZone(scr, 346, 575 + down, 100, 145, onTab, 2);
 
-  // Settings gear (circle and gear are baked; Figma "Group 8" at 963,629)
-  g_gear = hitZone(scr, 955, 621, 69, 85, onTab, 3);
-  g_gearLabel = text(scr, "Settings", F_REG_13, BLACK, 964, 682);
+  // Settings gear (circle and gear are baked; Figma "Group 8" at 963,629; portrait 462,1178,
+  // make_assets.py GEAR_P)
+  const int32_t gx = P ? 462 : 963, gy = P ? 1178 : 629;
+  g_gear = hitZone(scr, gx - 8, gy - 8, 69, 85, onTab, 3);
+  g_gearLabel = text(scr, "Settings", F_REG_13, BLACK, gx + 1, gy + 53);
 }
 
 void buildOverlay() {
@@ -113,11 +123,19 @@ void buildOverlay() {
   lv_timer_pause(g_toastTimer);
 }
 
+void destroyOverlay() {                  // before a rebuild for the other orientation
+  closeConfirm();
+  if (g_toastTimer) lv_timer_delete(g_toastTimer);
+  if (g_toast) lv_obj_delete(g_toast);
+  g_toastTimer = nullptr;
+  g_toast = g_toastText = nullptr;
+}
+
 void layout(ScreenId shown) {
   const bool signOn   = shown == ScreenId::SignOn;
   const bool settings = shown == ScreenId::Pin || shown == ScreenId::Settings ||
                         shown == ScreenId::Bluetooth || shown == ScreenId::Wifi;
-  const lv_image_dsc_t* bg = signOn ? &img_bg_signin : &img_bg_app;
+  const lv_image_dsc_t* bg = Backgrounds::get(signOn ? Bg::SignIn : Bg::App);
   if (lv_image_get_src(g_bg) != bg) lv_image_set_src(g_bg, bg);
 
   setTextIfChanged(g_title, shown == ScreenId::CheckIn ? "Check In" : shown == ScreenId::CheckOut ? "Check Out"
@@ -125,8 +143,8 @@ void layout(ScreenId shown) {
   setVisible(g_title, !signOn);                       // the sign-in background has "Sign On" baked in
   setVisible(g_session, shown == ScreenId::CheckIn || shown == ScreenId::CheckOut);
 
-  const lv_image_dsc_t* tabs = shown == ScreenId::CheckIn ? &img_tabs_check_in
-                             : shown == ScreenId::CheckOut ? &img_tabs_check_out : &img_tabs_none;
+  const lv_image_dsc_t* tabs = Backgrounds::get(shown == ScreenId::CheckIn ? Bg::TabsCheckIn
+                                                : shown == ScreenId::CheckOut ? Bg::TabsCheckOut : Bg::TabsNone);
   if (lv_image_get_src(g_tabs) != tabs) lv_image_set_src(g_tabs, tabs);
   for (lv_obj_t* o : {g_tabs, g_tabHits[0], g_tabHits[1], g_tabHits[2], g_gear, g_gearLabel}) setVisible(o, !signOn);
   lv_obj_set_style_text_color(g_gearLabel, color(settings ? RED_LABEL : BLACK), 0);
@@ -176,11 +194,12 @@ void toast(const std::string& msg, bool warning) {
   lv_label_set_text(g_toastText, msg.c_str());
   lv_point_t size;
   lv_text_get_size(&size, msg.c_str(), F_REG_22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  lv_obj_set_width(g_toastText, size.x < 900 ? size.x + 1 : 900);
+  const int32_t maxW = portrait() ? 600 : 900;
+  lv_obj_set_width(g_toastText, size.x < maxW ? size.x + 1 : maxW);
   lv_label_set_long_mode(g_toastText, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_bg_color(g_toast, color(warning ? RED : INK), 0);
   lv_obj_remove_flag(g_toast, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_align(g_toast, LV_ALIGN_TOP_MID, 0, 58);
+  lv_obj_align(g_toast, LV_ALIGN_TOP_MID, 0, portrait() ? 108 : 58);   // portrait: under the session pill
   lv_timer_reset(g_toastTimer);
   lv_timer_resume(g_toastTimer);
   if (warning) Haptics::play(Haptics::Effect::Error);
@@ -193,11 +212,12 @@ void hideToast() {
 
 void confirm(const char* title, const std::string& body, const char* no, const char* yes, void (*onYes)()) {
   closeConfirm();
+  g_lastConfirm = {title, body, no, yes, onYes};
   g_onYes = onYes;
-  g_dialog = rect(lv_layer_top(), 0, 0, SCREEN_W, SCREEN_H, BLACK, 0);
+  g_dialog = rect(lv_layer_top(), 0, 0, screenW(), screenH(), BLACK, 0);
   lv_obj_set_style_bg_opa(g_dialog, LV_OPA_40, 0);
   lv_obj_add_flag(g_dialog, LV_OBJ_FLAG_CLICKABLE);              // taps don't reach the screen underneath
-  lv_obj_t* card = rect(g_dialog, (SCREEN_W - 640) / 2, 200, 640, 280, WHITE, 28, 1, LINE);
+  lv_obj_t* card = rect(g_dialog, (screenW() - 640) / 2, portrait() ? 480 : 200, 640, 280, WHITE, 28, 1, LINE);
   text(card, title, F_MED_32, INK, 36, 30);
   lv_obj_t* msg = text(card, body.c_str(), F_REG_22, MUTED, 36, 86, 568, LV_LABEL_LONG_MODE_WRAP);
   (void)msg;
@@ -207,6 +227,13 @@ void confirm(const char* title, const std::string& body, const char* no, const c
     closeConfirm();
     if (cb) cb();
   });
+}
+
+bool confirmOpen() { return g_dialog != nullptr; }
+
+void reshowConfirm() {
+  const auto c = g_lastConfirm;
+  confirm(c.title.c_str(), c.body, c.no.c_str(), c.yes.c_str(), c.onYes);
 }
 
 void closeConfirm() {

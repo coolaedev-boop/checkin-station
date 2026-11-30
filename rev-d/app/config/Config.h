@@ -40,6 +40,16 @@ constexpr uint32_t LOW_POWER_DRAW_MW        = 900;
 constexpr float    BATTERY_IR_OHMS          = 0.15f;  // pack + wiring resistance: reading under load is this x current low
 constexpr int      LOW_BATTERY_PERCENT      = 10;     // warn on screen at and below this
 
+// ---- Motion sensor (auto-rotate) -------------------------------------------------------
+// How the sensor is mounted: which of its axes points along the panel's +x, +y and +z.
+// Panel axes: hold the bare panel in its native portrait position (glass toward you):
+// +x is right, +y down, +z out of the glass. 1 = sensor X, 2 = Y, 3 = Z, negative = the
+// opposite way. Check after fitting it: the boot log prints "motion: down ..." with the
+// device standing in landscape; x should be about +1 (the panel's right side is down there).
+constexpr int8_t   IMU_PANEL_X = 1, IMU_PANEL_Y = -2, IMU_PANEL_Z = 3;
+constexpr uint32_t MOTION_POLL_MS           = 100;
+constexpr uint32_t MOTION_POLL_LOW_POWER_MS = 250;
+
 // ---- Low Power Mode ------------------------------------------------------------------
 constexpr int      LOW_POWER_AUTO_PERCENT     = 20;   // turns on by itself at this charge, on battery
 constexpr int      LOW_POWER_AUTO_OFF_PERCENT = 80;   // ...and off once charging gets back here

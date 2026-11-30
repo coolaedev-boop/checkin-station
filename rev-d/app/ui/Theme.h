@@ -1,7 +1,9 @@
 #pragma once
 // ============================================================================
 //  Theme: the AVTF B.E.S.S. v2026.2 look, from design/AVTF BESS OS.fig.
-//  Positions in the screens are the Figma coordinates (1280x720).
+//  Landscape positions in the screens are the Figma coordinates (1280x720). Portrait
+//  (720x1280) has no Figma frames: its layouts follow the same parts, stacked in one
+//  column, and match the portrait art composed by tools/figma/make_assets.py.
 //
 //  One rule for edges, everywhere: outlined controls (anything white you can tap)
 //  get a BORDER px black outline, filled red buttons get none, and cards/display
@@ -12,6 +14,8 @@
 //  static styles, so there's no default-theme work and no press/focus transitions.
 // ============================================================================
 #include "lvgl.h"
+#include "Backgrounds.h"
+#include "Rotation.h"
 #include "assets.h"
 #include "fonts.h"
 #include <string>
@@ -40,8 +44,14 @@ constexpr uint32_t CHARGING   = 0x1E9E4A;   // battery icon while charging or ch
 constexpr uint32_t SAVER      = 0xE09A00;   // battery icon in Low Power Mode
 
 constexpr int32_t BORDER = 5;               // every outlined control
-constexpr int32_t SCREEN_W = 1280, SCREEN_H = 720;
-constexpr int32_t CARD_X = 72, CARD_Y = 86, CARD_W = 1136, CARD_H = 432;   // app card (baked)
+
+// ---- Orientation: set before the screens are built (Ui rebuilds them on a turn) -------
+void    setOrientation(Orientation o);
+bool    portrait();
+int32_t screenW();                          // 1280 or 720
+int32_t screenH();
+struct Box { int32_t x, y, w, h; };
+Box     card();                             // the baked app card: 72,86 1136x432 or 24,112 672x938
 
 inline lv_color_t color(uint32_t hex) { return lv_color_hex(hex); }
 
@@ -99,16 +109,22 @@ struct PhotoWell {
   std::string shown;                                 // barcode on display
   uint32_t    rev = 0;
 };
-PhotoWell photoWell(lv_obj_t* parent);               // at the card's right side, same on both screens
+PhotoWell photoWell(lv_obj_t* parent, int32_t x, int32_t y);   // x, y: the well's top left (381x352)
+constexpr int32_t PHOTO_WELL_W = 381, PHOTO_WELL_H = 352;
 void      showPhoto(PhotoWell& w, const std::string& barcode, bool known);
 void      clearPhoto(PhotoWell& w);
 
 // Settings list row (Figma "Bluetooth device 1" / "Network 1"): 1080x64 r14, name (+ red tick)
-// at the left, info at x 402. strong = the connected/saved one (darker row, medium weight).
-// Children: 0 = name+tick group, 1 = info label. A Forget button can be added after.
+// at the left, info at x 402. Portrait: 616x84, info under the name. strong = the
+// connected/saved one (darker row, medium weight). Children: 0 = name+tick group, 1 = info
+// label. A Forget button can be added after, at forgetX(), forgetY().
 lv_obj_t* listRow(lv_obj_t* list, const char* name, const char* info, bool tick, bool strong);
 void      updateListRow(lv_obj_t* row, const char* name, const char* info, bool tick);
-constexpr int32_t LIST_ROW_W = 1080, LIST_ROW_H = 64, LIST_GAP = 12;
+int32_t   listRowW();
+int32_t   listRowH();
+inline int32_t forgetX() { return listRowW() - 138; }
+inline int32_t forgetY() { return (listRowH() - 40) / 2; }
+constexpr int32_t LIST_GAP = 12;
 
 // ---- Small helpers -----------------------------------------------------------------------------
 void        setVisible(lv_obj_t* obj, bool on);      // no-op if already in that state (no redraw)

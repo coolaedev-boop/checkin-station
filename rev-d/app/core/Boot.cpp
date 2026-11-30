@@ -30,6 +30,7 @@ void Boot::run() {
   Telemetry::begin();
   Power::begin();
   Haptics::begin();
+  Motion::begin();                    // auto-rotate, if a sensor is fitted
   g_percent = 10;
   Inventory::begin();                 // cached Sheets data: the screens have something to show
   g_percent = 20;

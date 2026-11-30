@@ -14,6 +14,8 @@
 #include "Ui.h"
 #include "lvgl.h"
 #include "Device.h"
+#include "Display.h"
+#include "Rotation.h"
 #include "sim.h"
 #include <algorithm>
 #include <chrono>
@@ -22,8 +24,10 @@
 #include <thread>
 
 namespace {
-constexpr int W = 1280, H = 720;
-alignas(64) uint16_t g_fb[W * H];
+constexpr int PIXELS = 1280 * 720;                // either way up
+int W = 1280, H = 720;                            // the current orientation (Display::setOrientation)
+alignas(64) uint16_t g_fb[PIXELS];
+NSWindow* g_window = nil;
 lv_indev_t* g_pointer = nullptr;
 lv_point_t  g_point{};
 bool        g_pressed = false;
@@ -48,7 +52,7 @@ void initDisplay() {
 }
 
 CGImageRef frameImage() {
-  static uint32_t rgb[W * H];
+  static uint32_t rgb[PIXELS];
   for (int i = 0; i < W * H; ++i) {
     const uint16_t c = g_fb[i];
     const uint32_t r = ((c >> 11) & 31) * 255 / 31, g = ((c >> 5) & 63) * 255 / 63, b = (c & 31) * 255 / 31;
@@ -78,6 +82,29 @@ bool savePng(const std::string& path) {
   return ok;
 }
 
+void step(uint32_t ms);
+}  // namespace
+
+// The simulator shows every orientation upright (a flipped one is laid out like its plain one).
+bool Display::setOrientation(Orientation o) {
+  lv_display_t* d = lv_display_get_default();
+  W = isPortrait(o) ? 720 : 1280;
+  H = isPortrait(o) ? 1280 : 720;
+  lv_display_set_resolution(d, W, H);
+  lv_display_set_buffers(d, g_fb, nullptr, sizeof(g_fb), LV_DISPLAY_RENDER_MODE_DIRECT);
+  lv_obj_invalidate(lv_screen_active());
+  if (g_window) {
+    const int w = W, h = H;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      g_window.contentAspectRatio = NSMakeSize(w, h);
+      const CGFloat scale = g_window.contentView.bounds.size.width / CGFloat(h);   // keep the long side's scale
+      [g_window setContentSize:NSMakeSize(w * scale, h * scale)];
+    });
+  }
+  return true;
+}
+
+namespace {
 void step(uint32_t ms) {                       // advance the simulated clock, running LVGL every 5 ms
   for (uint32_t t = 0; t < ms; t += 5) {
     Sim::now += 5;
@@ -93,7 +120,10 @@ void tap(int x, int y) {
   step(60);
 }
 
-int shots(const std::string& dir) {
+// Every screen, in the orientation given; then the screen turns with the keyboard open, to
+// check a rebuild keeps what was typed.
+int shots(const std::string& dir, bool portrait) {
+  if (portrait) Rotation::setMode(RotationMode::Portrait);   // saved: Ui::begin starts that way
   std::thread boot(Boot::run);
   Ui::begin();
   step(400);
@@ -101,7 +131,8 @@ int shots(const std::string& dir) {
   boot.join();
   step(1500);                                  // loading screen's minimum time, then Sign In
   savePng(dir + "/02_signin.png");
-  tap(334, 265);                               // class 2A
+  if (portrait) tap(168, 274);                 // class 2A
+  else tap(334, 265);
   savePng(dir + "/03_signin_class.png");
 
   Session::signOn({"2A", "Ava Thompson", "Film Club"});
@@ -117,8 +148,8 @@ int shots(const std::string& dir) {
   savePng(dir + "/05_checkout.png");
 
   Nav::go(ScreenId::Settings);                 // -> PIN
-  tap(852, 152);                               // 1
-  tap(968, 152);                               // 2
+  if (portrait) { tap(190, 470); tap(360, 470); }   // 1, 2
+  else { tap(852, 152); tap(968, 152); }
   step(50);
   savePng(dir + "/06_pin.png");
   Nav::unlockSettings();
@@ -137,14 +168,21 @@ int shots(const std::string& dir) {
   step(1100);
   savePng(dir + "/09_wifi.png");
   TextEntry::open("Password for School-Staff", "Password", true, 64, nullptr);
+  TextEntry::setText("hunter2");
   step(50);
   savePng(dir + "/10_keyboard.png");
+  Rotation::setMode(portrait ? RotationMode::Landscape : RotationMode::Portrait);   // turn with it open
+  step(700);
+  savePng(dir + "/10b_keyboard_turned.png");
   TextEntry::close();
+  Rotation::setMode(portrait ? RotationMode::Portrait : RotationMode::Landscape);
+  step(700);
+  Nav::go(ScreenId::CheckOut);
   Nav::logOut();                               // cart has two items: asks first
   step(50);
   savePng(dir + "/11_logout_dialog.png");
 
-  std::printf("saved 12 screens to %s\n", dir.c_str());
+  std::printf("saved 14 screens to %s\n", dir.c_str());
   for (const std::string& e : Sim::events) std::printf("  cloud: %s\n", e.c_str());
   return 0;
 }
@@ -205,6 +243,10 @@ bool Photos::decodeJpeg(const std::string& path, uint16_t** pixels, int32_t* w, 
 - (void)keyDown:(NSEvent*)e {                 // type a barcode, Return = scan
   if (!self.typed) self.typed = [NSMutableString new];
   NSString* s = e.characters;
+  if ([s isEqualToString:@"\t"]) {           // Tab: next orientation, like Settings > Screen > Change
+    Rotation::setMode(RotationMode((int(Rotation::mode()) + 1) % int(RotationMode::Count)));
+    return;
+  }
   if ([s isEqualToString:@"\r"]) {
     if (self.typed.length) Scanner::simulateScan(self.typed.UTF8String);
     [self.typed setString:@""];
@@ -219,7 +261,8 @@ int main(int argc, char** argv) {
     const std::string exe = argv[0];
     Sim::dataDir = exe.substr(0, exe.find_last_of('/')) + "/data";
     initDisplay();
-    if (argc == 3 && std::string(argv[1]) == "--shots") return shots(argv[2]);
+    if (argc == 3 && std::string(argv[1]) == "--shots") return shots(argv[2], false);
+    if (argc == 3 && std::string(argv[1]) == "--shots-portrait") return shots(argv[2], true);
 
     std::thread(Boot::run).detach();
     Ui::begin();
@@ -233,6 +276,7 @@ int main(int argc, char** argv) {
     window.title = @"AVTF B.E.S.S. v2026.2 (simulator)";
     SimView* view = [[SimView alloc] initWithFrame:frame];
     window.contentView = view;
+    g_window = window;
     [window makeFirstResponder:view];
     [window center];
     [window makeKeyAndOrderFront:nil];

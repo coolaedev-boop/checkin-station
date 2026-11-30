@@ -6,10 +6,13 @@
 // ============================================================================
 #include "Ui.h"
 #include "Config.h"
+#include "Backgrounds.h"
 #include "Device.h"
+#include "Display.h"
 #include "Inventory.h"
 #include "Network.h"
 #include "Platform.h"
+#include "Rotation.h"
 #include "Scanner.h"
 #include "Screens.h"
 #include "Session.h"
@@ -29,6 +32,10 @@ bool        g_unlocked = false;           // PIN entered; forgotten when Setting
 int         g_backlight = -1;             // percent last set
 lv_obj_t*   g_wakeShield = nullptr;       // over everything while the screen is off: the waking tap presses nothing
 bool        g_lowPowerShown = false;
+Orientation g_orientation = Orientation::Landscape;   // what the screens are built for
+Orientation g_refused = Orientation::Landscape;       // a turn the display said no to (not retried)
+bool        g_anyRefused = false;
+uint32_t    g_turnedAt = 0;
 int         g_lowWarned = 101;            // lowest low-battery warning given this discharge
 std::string g_heldScan;                   // scanned before anyone signed on
 bool        g_stale[SCREEN_COUNT] = {};   // inventory changed while that screen was hidden
@@ -126,8 +133,11 @@ void warnLowBattery() {
   }
 }
 
+void maybeTurn();
+
 void update(lv_timer_t*) {
   if (!g_ready) return;
+  maybeTurn();
   const uint32_t inactive = lv_display_get_inactive_time(nullptr);
 
   updatePower(inactive);
@@ -171,7 +181,7 @@ void buildApp() {
 
   Chrome::build(g_main);
   for (size_t i = 0; i < SCREEN_COUNT; ++i) {
-    g_screens[i] = Theme::plain(g_main, 0, 0, Theme::SCREEN_W, Theme::SCREEN_H);
+    g_screens[i] = Theme::plain(g_main, 0, 0, Theme::screenW(), Theme::screenH());
     lv_obj_add_flag(g_screens[i], LV_OBJ_FLAG_HIDDEN);
   }
   // The screen containers aren't clickable, so taps reach the tabs and gear under them;
@@ -206,18 +216,68 @@ void onPress(lv_event_t* e) {
 }
 
 void buildWakeShield() {
-  g_wakeShield = Theme::plain(lv_layer_top(), 0, 0, Theme::SCREEN_W, Theme::SCREEN_H);
+  g_wakeShield = Theme::plain(lv_layer_top(), 0, 0, Theme::screenW(), Theme::screenH());
   lv_obj_add_flag(g_wakeShield, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(g_wakeShield, LV_OBJ_FLAG_HIDDEN);
 }
 
 void onLoaded() {
   BESS_LOG("ui", "loading done, showing Sign In");
+  Backgrounds::fill();                            // the wave stops for this beat, then the switch
   lv_screen_load(g_main);                         // instant: no screen animation
   g_ready = true;
   Nav::go(ScreenId::SignOn);
   Chrome::refreshStatus();
   Haptics::play(Haptics::Effect::PowerOn);
+}
+// ---- Turning the screen ---------------------------------------------------------------
+// The layouts differ between landscape and portrait, so a turn between them rebuilds every
+// screen for the new shape (state lives outside the widgets: Session, the screens' own
+// variables, TextEntry's saved state) and goes back to the same page. A 180 degree turn
+// keeps the layout: only the picture turns.
+void turn(Orientation o) {
+  const uint32_t t0 = Platform::millis();
+  const bool relayout = isPortrait(o) != Theme::portrait();
+  if (!Display::setOrientation(o)) {
+    BESS_LOG("ui", "the display can't turn to %s", Rotation::name(o));
+    g_refused = o;
+    g_anyRefused = true;
+    return;
+  }
+  g_orientation = o;
+  g_turnedAt = t0;
+  Rotation::setShown(o);
+  if (relayout) {
+    TextEntry::saveForRebuild();
+    const bool confirm = Chrome::confirmOpen();
+    Chrome::destroyOverlay();
+    lv_obj_delete(g_wakeShield);
+    lv_obj_t* old = g_main;
+    Theme::setOrientation(o);
+    Backgrounds::prepare(Theme::portrait());      // the old pixels go first; nothing draws until we return
+    buildApp();
+    Chrome::buildOverlay();
+    buildWakeShield();
+    lv_screen_load(g_main);
+    lv_obj_delete(old);
+    Nav::go(g_current);
+    TextEntry::restoreAfterRebuild();
+    if (confirm) Chrome::reshowConfirm();
+    Theme::setVisible(g_wakeShield, g_backlight == 0);
+    Chrome::refreshStatus();
+  }
+  BESS_LOG("ui", "turned to %s in %lu ms", Rotation::name(o), static_cast<unsigned long>(Platform::millis() - t0));
+}
+
+void maybeTurn() {
+  const Orientation want = Rotation::wanted();
+  if (want == g_orientation) {
+    g_anyRefused = false;
+    return;
+  }
+  if (g_anyRefused && want == g_refused) return;                       // don't hammer a display that can't
+  if (Theme::fingerDown() || Platform::millis() - g_turnedAt < 500) return;   // never mid-tap; no ping-pong
+  turn(want);
 }
 }  // namespace
 
@@ -287,6 +347,14 @@ void Nav::signOut(const char* toast) {
 
 // ---- Public API ---------------------------------------------------------------------
 void Ui::begin() {
+  // Start in the saved orientation (or the fixed one Settings picked); Auto follows the
+  // motion sensor once the app is up.
+  Rotation::begin();
+  g_orientation = Rotation::wanted();
+  if (!Display::setOrientation(g_orientation)) g_orientation = Orientation::Landscape;
+  Rotation::setShown(g_orientation);
+  Theme::setOrientation(g_orientation);
+  Backgrounds::describe(Theme::portrait());       // sizes now; pixels when the loading screen is done
   Theme::init();
   LoadingScreen::show(onLoaded);                  // on screen within one frame
   buildApp();                                     // built off-screen while the wave runs

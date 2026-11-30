@@ -86,6 +86,15 @@ void play(Effect e);
 bool present();
 }  // namespace Haptics
 
+// Motion sensor for auto-rotate (optional, on the board's I2C bus): MPU-6050/6500 family at
+// 0x68/0x69, LSM6DS3/DSO family or QMI8658 at 0x6A/0x6B. Feeds gravity to Rotation about
+// 10 times a second. Without one, Auto keeps the last orientation and Settings picks one.
+namespace Motion {
+void        begin();
+bool        present();
+const char* chip();               // "MPU-6050", ... or "none"
+}  // namespace Motion
+
 // What the loading screen shows while the device starts.
 namespace Boot {
 struct Progress {

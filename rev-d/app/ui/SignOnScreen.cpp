@@ -12,10 +12,19 @@ using namespace Theme;
 
 namespace SignOnScreen {
 namespace {
-// Figma "Sign-on form" at 285,187: chips 98x60 on a 110 x 76 grid from (285,235)
-constexpr int32_t CHIPS_X = 285, CHIPS_Y = 235, CHIP_W = 98, CHIP_H = 60, CHIP_DX = 110, CHIP_DY = 76;
+// Landscape: Figma "Sign-on form" at 285,187: chips 98x60 on a 110 x 76 grid from (285,235),
+// name and project dropdowns in a second column. Portrait: one column on the taller card
+// (make_assets.py SIGNIN_CARD_P and SIGNIN_LABELS_P place the baked card and labels).
+struct Layout {
+  int32_t chipsX, chipsY, chipW, chipH, chipDX, chipDY;
+  int32_t ddX, nameY, projectY, ddW, ddH;
+  int32_t createX, createY, continueX, continueY;
+};
+constexpr Layout LANDSCAPE{285, 235, 98, 60, 110, 76, 650, 230, 357, 345, 62, 814, 316, 434, 449};
+constexpr Layout PORTRAIT{80, 238, 176, 72, 192, 88, 80, 474, 624, 560, 72, 244, 582, 154, 780};
 constexpr int32_t COLS = 3, VISIBLE_ROWS = 2;
 constexpr size_t  PROJECT_NAME_MAX = 60;
+const Layout& L() { return portrait() ? PORTRAIT : LANDSCAPE; }
 
 lv_obj_t*                g_chips = nullptr;
 lv_obj_t*                g_name = nullptr;
@@ -27,6 +36,18 @@ std::vector<lv_obj_t*>   g_chipButtons;
 std::string              g_class;
 std::vector<std::string> g_namesShown, g_projectsShown;
 bool                     g_namesSet = false, g_projectsSet = false;
+std::string              g_pickName, g_pickProject;   // kept outside the widgets: the screen is rebuilt on a turn
+
+void remember() {
+  g_pickName    = lv_dropdown_get_selected(g_name) > 0 ? selectedText(g_name) : "";
+  g_pickProject = lv_dropdown_get_selected(g_project) > 0 ? selectedText(g_project) : "";
+}
+
+void pick(lv_obj_t* dd, const std::vector<std::string>& items, const std::string& want) {
+  for (size_t i = 0; i < items.size(); ++i)
+    if (items[i] == want) lv_dropdown_set_selected(dd, static_cast<uint32_t>(i + 1));
+  styleDropdownValue(dd);
+}
 
 bool projectsExist() { return !Inventory::projects(g_class).empty(); }
 
@@ -82,6 +103,7 @@ void onChip(lv_event_t* e) {
   styleChips();
   fillNames(false);
   fillProjects(true);
+  remember();
   updateContinue();
 }
 
@@ -89,14 +111,15 @@ void buildChips() {
   lv_obj_clean(g_chips);
   g_chipButtons.clear();
   g_classes = Inventory::classes();
+  const Layout& l0 = L();
   for (size_t i = 0; i < g_classes.size(); ++i) {
-    const int32_t x = int32_t(i % COLS) * CHIP_DX, y = int32_t(i / COLS) * CHIP_DY;
+    const int32_t x = int32_t(i % COLS) * l0.chipDX, y = int32_t(i / COLS) * l0.chipDY;
     const std::string& c = g_classes[i];
-    lv_obj_t* b = button(g_chips, Btn::Outline, c.c_str(), x, y, CHIP_W, CHIP_H,
+    lv_obj_t* b = button(g_chips, Btn::Outline, c.c_str(), x, y, l0.chipW, l0.chipH,
                          c.size() <= 4 ? F_SEMI_26 : F_SEMI_16, onChip, reinterpret_cast<void*>(i), 12);
     lv_obj_set_style_bg_color(b, color(FIELD), 0);
     lv_obj_t* l = labelOf(b);
-    lv_obj_set_width(l, CHIP_W - 2 * BORDER - 8);
+    lv_obj_set_width(l, l0.chipW - 2 * BORDER - 8);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
@@ -108,6 +131,7 @@ void buildChips() {
 
 void onPicked(lv_event_t* e) {
   styleDropdownValue(static_cast<lv_obj_t*>(lv_event_get_target(e)));
+  remember();
   updateContinue();
 }
 
@@ -129,6 +153,7 @@ void onProjectNamed(const std::string& raw) {
   const auto it = std::find(list.begin(), list.end(), name);
   if (it != list.end()) lv_dropdown_set_selected(g_project, static_cast<uint32_t>(it - list.begin() + 1));
   styleDropdownValue(g_project);
+  remember();
   updateContinue();
   Haptics::play(Haptics::Effect::Success);
   Chrome::toast("Added project " + name);
@@ -140,28 +165,39 @@ void onCreateProject(lv_event_t*) {
 }  // namespace
 
 void build(lv_obj_t* scr) {
-  g_chips = plain(scr, CHIPS_X, CHIPS_Y, COLS * CHIP_DX, VISIBLE_ROWS * CHIP_DY - (CHIP_DY - CHIP_H));
+  const Layout& l = L();
+  g_chips = plain(scr, l.chipsX, l.chipsY, COLS * l.chipDX, VISIBLE_ROWS * l.chipDY - (l.chipDY - l.chipH));
   lv_obj_add_flag(g_chips, LV_OBJ_FLAG_SCROLLABLE);       // more than six classes: scroll
   lv_obj_set_scroll_dir(g_chips, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(g_chips, LV_SCROLLBAR_MODE_OFF);
-  g_hint = text(scr, "Add classes to the Roster tab", F_REG_20, MUTED, CHIPS_X, CHIPS_Y + 16);
+  g_hint = text(scr, "Add classes to the Roster tab", F_REG_20, MUTED, l.chipsX, l.chipsY + 16);
 
-  g_name = dropdown(scr, 650, 230, 345, 62);
+  g_name = dropdown(scr, l.ddX, l.nameY, l.ddW, l.ddH);
   lv_obj_add_event_cb(g_name, onPicked, LV_EVENT_VALUE_CHANGED, nullptr);
-  g_project = dropdown(scr, 650, 357, 345, 62);
+  g_project = dropdown(scr, l.ddX, l.projectY, l.ddW, l.ddH);
   lv_obj_add_event_cb(g_project, onPicked, LV_EVENT_VALUE_CHANGED, nullptr);
 
   // Figma "Group 4": 127x26 red pill at 814,316
-  button(scr, Btn::Primary, "Create Project", 814, 316, 127, 26, F_SEMI_14, onCreateProject);
+  button(scr, Btn::Primary, "Create Project", l.createX, l.createY, 127, 26, F_SEMI_14, onCreateProject);
 
   // Figma "Group 3": 411x72 r25, label at +125, arrow at +351
-  g_continue = button(scr, Btn::Primary, "Continue", 434, 449, 411, 72, F_SEMI_36, onContinue, nullptr, 25);
+  g_continue = button(scr, Btn::Primary, "Continue", l.continueX, l.continueY, 411, 72, F_SEMI_36, onContinue, nullptr, 25);
   lv_obj_set_style_bg_color(g_continue, color(RED_PURE), 0);
   lv_obj_align(labelOf(g_continue), LV_ALIGN_LEFT_MID, 125, 0);
   icon(g_continue, &img_ic_arrow, 351, 19, WHITE);
 
+  // Fresh widgets: put back what was picked before the rebuild (nothing at first boot)
+  g_namesSet = g_projectsSet = false;
+  const std::string name = g_pickName, project = g_pickProject;
   buildChips();
-  reset();
+  if (std::find(g_classes.begin(), g_classes.end(), g_class) == g_classes.end()) g_class.clear();
+  styleChips();
+  fillNames(false);
+  pick(g_name, g_namesShown, name);
+  fillProjects(false);
+  pick(g_project, g_projectsShown, project);
+  remember();
+  updateContinue();
 }
 
 void refresh() {
@@ -172,11 +208,14 @@ void refresh() {
   }
   fillNames(true);
   fillProjects(true);
+  remember();
   updateContinue();
 }
 
 void reset() {
   g_class.clear();
+  g_pickName.clear();
+  g_pickProject.clear();
   styleChips();
   fillNames(false);
   fillProjects(false);

@@ -25,6 +25,7 @@ void     signOut(const char* toast);
 namespace Chrome {
 void build(lv_obj_t* scr);       // background image, title, status icons, session pill, tabs, gear
 void buildOverlay();             // toast + dialogs, on the top layer
+void destroyOverlay();           // before rebuilding for the other orientation
 void layout(ScreenId shown);
 void refreshSession();
 void refreshStatus();            // 1 Hz
@@ -33,6 +34,8 @@ void hideToast();
 // A two-button question over everything. onYes runs if the right button is pressed.
 void confirm(const char* title, const std::string& body, const char* no, const char* yes, void (*onYes)());
 void closeConfirm();
+bool confirmOpen();
+void reshowConfirm();            // the last one again (after the screen turns)
 }  // namespace Chrome
 
 namespace LoadingScreen {
@@ -46,6 +49,9 @@ void open(const char* title, const char* placeholder, bool secret, size_t maxLen
 bool isOpen();
 void close();
 void setHint(const char* hint);  // e.g. "at least 8 characters"
+void setText(const char* text);
+void saveForRebuild();           // before the screen turns...
+void restoreAfterRebuild();      // ...and after the rebuild: open again as it was
 }
 
 namespace SignOnScreen {

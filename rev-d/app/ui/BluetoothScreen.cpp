@@ -10,7 +10,8 @@ using namespace Theme;
 
 namespace BluetoothScreen {
 namespace {
-constexpr int32_t X = CARD_X, Y = CARD_Y;
+// Landscape: 3 rows visible, Scan top right of the card. Portrait: 7 rows (two-line rows).
+int32_t listH() { const int32_t n = portrait() ? 7 : 3; return n * listRowH() + (n - 1) * LIST_GAP; }
 
 enum class Kind : uint8_t { Saved, Found, Empty };
 struct Spec {
@@ -109,7 +110,7 @@ void sync(const ScannerStatus& s, bool force) {
         continue;
       }
       lv_obj_t* r = listRow(g_list, sp.name.c_str(), sp.info.c_str(), sp.tick, sp.kind == Kind::Saved);
-      if (sp.kind == Kind::Saved) button(r, Btn::Outline, "Forget", 942, 12, 116, 40, F_REG_20, onForget);
+      if (sp.kind == Kind::Saved) button(r, Btn::Outline, "Forget", forgetX(), forgetY(), 116, 40, F_REG_20, onForget);
       else lv_obj_add_event_cb(r, onFound, LV_EVENT_CLICKED, reinterpret_cast<void*>(sp.found));
     }
     lv_obj_update_layout(g_list);
@@ -126,8 +127,12 @@ void sync(const ScannerStatus& s, bool force) {
 }  // namespace
 
 void build(lv_obj_t* scr) {
+  const Box c = card();
+  const int32_t X = c.x, Y = c.y;
+  g_built = false;                                // fresh widgets (first build, or after a turn)
+  g_rows.clear();
   text(scr, "Bluetooth Options", F_MED_32, INK, X + 28, Y + 22);
-  g_scan = button(scr, Btn::Primary, "Scan", X + 930, Y + 18, 178, 52, F_REG_20, onScan);
+  g_scan = button(scr, Btn::Primary, "Scan", X + c.w - 206, Y + 18, 178, 52, F_REG_20, onScan);
 
   // "Show all Bluetooth Devices" checkbox (Figma 24x24; 32 here so the outline fits)
   lv_obj_t* toggle = plain(scr, X + 24, Y + 79, 400, 40);
@@ -136,17 +141,19 @@ void build(lv_obj_t* scr) {
   g_box = rect(toggle, 4, 4, 32, 32, WHITE, 8, BORDER, BLACK);
   g_boxTick = icon(g_box, &img_ic_check, 0, 0, WHITE);
   lv_obj_center(g_boxTick);
-  setVisible(g_boxTick, false);
+  setVisible(g_boxTick, g_showAll);
+  lv_obj_set_style_bg_color(g_box, color(g_showAll ? RED : WHITE), 0);
+  lv_obj_set_style_border_color(g_box, color(g_showAll ? RED : BLACK), 0);
   text(toggle, "Show all Bluetooth Devices", F_REG_20, MUTED, 48, 8);
 
-  g_list = plain(scr, X + 28, Y + 134, LIST_ROW_W, 3 * LIST_ROW_H + 2 * LIST_GAP);
+  g_list = plain(scr, X + 28, Y + 134, listRowW(), listH());
   lv_obj_add_flag(g_list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(g_list, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(g_list, LV_SCROLLBAR_MODE_OFF);
   lv_obj_set_flex_flow(g_list, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(g_list, LIST_GAP, 0);
 
-  button(scr, Btn::Outline, "Back", X + 28, Y + 376, 150, 40, F_REG_20, onBack);
+  button(scr, Btn::Outline, "Back", X + 28, Y + (portrait() ? 830 : 376), 150, 40, F_REG_20, onBack);
   sync(Scanner::status(), true);
 }
 

@@ -11,7 +11,6 @@ using namespace Theme;
 
 namespace CheckInScreen {
 namespace {
-constexpr int32_t X = CARD_X, Y = CARD_Y;   // card children: Figma "Item details" at 72,86
 
 lv_obj_t*   g_name = nullptr;
 lv_obj_t*   g_barcode = nullptr;
@@ -60,15 +59,24 @@ void onCheckIn(lv_event_t*) {
 }  // namespace
 
 void build(lv_obj_t* scr) {
-  g_name    = text(scr, "", F_MED_36, INK, X + 36, Y + 30, 650);
-  g_barcode = text(scr, "", F_REG_20, MUTED, X + 36, Y + 86, 650);
-  rect(scr, X + 36, Y + 130, 698, 1, LINE, 0);                          // "Detail divider"
-  lv_obj_t* box = rect(scr, X + 36, Y + 156, 698, 200, ROW_SOFT, 18);   // "Description"
-  g_desc = text(box, "", F_REG_24, MUTED, 24, 24, 650, LV_LABEL_LONG_MODE_WRAP);
-  lv_obj_set_height(g_desc, 152);
-  g_photo  = photoWell(scr);
-  g_button = button(scr, Btn::Primary, "Check In", X + 47, Y + 341, 300, 64, F_REG_22, onCheckIn);
-  reset();
+  // Landscape: Figma "Item details" (card at 72,86): text and description left, photo right.
+  // Portrait: name, barcode, then the photo, the description and the button down the card.
+  const bool P = portrait();
+  const Box  c = card();
+  const int32_t X = c.x, Y = c.y, textW = P ? 600 : 650, boxW = P ? 600 : 698;
+  g_name    = text(scr, "", F_MED_36, INK, X + 36, Y + 30, textW);
+  g_barcode = text(scr, "", F_REG_20, MUTED, X + 36, Y + 86, textW);
+  rect(scr, X + 36, Y + 130, boxW, 1, LINE, 0);                                  // "Detail divider"
+  const int32_t boxY = P ? 530 : 156, boxH = P ? 260 : 200;
+  lv_obj_t* box = rect(scr, X + 36, Y + boxY, boxW, boxH, ROW_SOFT, 18);         // "Description"
+  g_desc = text(box, "", F_REG_24, MUTED, 24, 24, boxW - 48, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_set_height(g_desc, boxH - 48);
+  g_photo  = P ? photoWell(scr, X + (c.w - PHOTO_WELL_W) / 2, Y + 156) : photoWell(scr, X + 727, Y + 35);
+  g_button = P ? button(scr, Btn::Primary, "Check In", X + 36, Y + 830, 600, 72, F_REG_22, onCheckIn)
+               : button(scr, Btn::Primary, "Check In", X + 47, Y + 341, 300, 64, F_REG_22, onCheckIn);
+  if (g_shown.empty()) showNothing();      // a rebuild after a turn keeps the item on show
+  else showItem(g_shown);
+  updateButton();
 }
 
 void onShow() { updateButton(); }

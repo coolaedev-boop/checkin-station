@@ -24,6 +24,19 @@ Loading → Sign In → Check In ⇄ Check Out, plus Settings: PIN, then Overvie
 
 Screens switch instantly with no transitions. A scan before anyone signs in waits until someone does. Three minutes idle signs out, and one minute idle dims the backlight.
 
+## Orientation
+
+The UI runs in landscape (1280 × 720, the Figma design) or portrait (720 × 1280), either way up. Settings → Screen → Change cycles through Auto, Landscape, Portrait and the two flipped ones. The choice is remembered.
+
+- **Auto** follows a motion sensor, like a phone. The device has to be tilted clearly toward one edge, within 30° of it, for 0.4 s; lying flat never turns it. Without a sensor, Auto keeps the last orientation.
+- **The sensor** is optional, on the board's I2C bus (GPIO7/8, 3.3 V). `Motion` in `firmware/bess/main/Device.cpp` finds an MPU-6050/6500 family chip (0x68/0x69), an LSM6DS3/DSO, or a QMI8658 (0x6A/0x6B). Set how it's mounted with `IMU_PANEL_X/Y/Z` in `Config.h`. Every 10 s the boot log prints where it thinks "down" is.
+- **Portrait layouts** have no Figma frames. They're the same parts stacked in one column, and their baked art is composed from the landscape frames' own layers by `tools/figma/make_assets.py` (top bar, wave, logo, gear, tabs moved; cards redrawn at their new size; your dot pattern stretched over the taller screen band by band).
+- **Turning** rebuilds every screen for the new shape and goes back to the same page. Sign-in picks, the item on show, the cart, a half-typed password and an open dialog all come back. A 180° turn only redraws.
+- **The display** turns with the PPA. `esp_lvgl_adapter` is patched for runtime rotation (`firmware/bess/components/esp_lvgl_adapter/PATCHED.md`). The touch panel reports raw panel coordinates and `main.cpp` maps them for each angle.
+- **The backgrounds** are stored zlib-compressed: about 230 KB for all 12, instead of 11 MB. The set for the current orientation is inflated into PSRAM (about 4 MB) when the loading screen finishes, and again on each landscape/portrait turn.
+
+`make -C simulator/bess test` checks the turning logic. `make -C simulator/bess shots` saves every screen both ways. In the interactive simulator, Tab turns the screen.
+
 ## Battery
 
 `BAT_ADC` (GPIO20) sees a third of the cell through R12 200K / R15 100K. `core/Battery.cpp` turns those samples into what's shown, and `make -C simulator/bess test` checks it against a simulated cell. There's no fuel gauge or charger status line, so these are estimates:

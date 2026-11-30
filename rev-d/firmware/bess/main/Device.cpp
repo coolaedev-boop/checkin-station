@@ -3,6 +3,8 @@
 #include "Device.h"
 #include "Network.h"
 #include "Prefs.h"
+#include "Platform.h"
+#include "Rotation.h"
 #include "bsp/esp-bsp.h"
 #include "driver/i2c_master.h"
 #include "driver/temperature_sensor.h"
@@ -18,6 +20,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
+#include <math.h>
 #include <stdio.h>
 
 // ============================================================================
@@ -258,3 +261,124 @@ void Haptics::play(Effect e) {
   if (Power::lowPower() && (e == Effect::Tap || e == Effect::Tick || e == Effect::ToggleOn || e == Effect::ToggleOff)) return;
   if (g_queue) xQueueSend(g_queue, &e, 0);     // never blocks the UI
 }
+
+// ============================================================================
+//  Motion: accelerometer for auto-rotate (see Device.h). Only gravity is used, at a
+//  low rate with the sensor's own low-pass filter on, so it costs next to nothing.
+// ============================================================================
+namespace {
+constexpr char MTAG[] = "motion";
+enum class Imu : uint8_t { None, Mpu, Lsm, Qmi };
+Imu                     g_imu = Imu::None;
+const char*             g_imuName = "none";
+i2c_master_dev_handle_t g_imuDev = nullptr;
+
+bool imuWrite(uint8_t reg, uint8_t v) {
+  const uint8_t b[2] = {reg, v};
+  return i2c_master_transmit(g_imuDev, b, 2, 20) == ESP_OK;
+}
+bool imuRead(uint8_t reg, uint8_t* out, size_t n) { return i2c_master_transmit_receive(g_imuDev, &reg, 1, out, n, 20) == ESP_OK; }
+
+bool attach(i2c_master_bus_handle_t bus, uint8_t addr) {
+  if (i2c_master_probe(bus, addr, 30) != ESP_OK) return false;
+  i2c_device_config_t dc{};
+  dc.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+  dc.device_address  = addr;
+  dc.scl_speed_hz    = 400000;
+  return i2c_master_bus_add_device(bus, &dc, &g_imuDev) == ESP_OK;
+}
+
+void detach() {
+  if (g_imuDev) i2c_master_bus_rm_device(g_imuDev);
+  g_imuDev = nullptr;
+}
+
+bool identify(i2c_master_bus_handle_t bus) {
+  uint8_t id = 0;
+  for (uint8_t addr : {uint8_t(0x68), uint8_t(0x69)}) {           // MPU-6050/6500/9250, ICM-206xx
+    if (!attach(bus, addr)) continue;
+    if (imuRead(0x75, &id, 1) && (id == 0x68 || id == 0x70 || id == 0x71 || id == 0x72 || id == 0x73 || id == 0x98 ||
+                                  id == 0x12 || id == 0xAF)) {
+      imuWrite(0x6B, 0x00);                                        // wake
+      imuWrite(0x1A, 0x05);                                        // low-pass ~10 Hz
+      imuWrite(0x1C, 0x00);                                        // +-2 g
+      g_imu = Imu::Mpu;
+      g_imuName = id == 0x68 ? "MPU-6050" : id == 0x70 ? "MPU-6500" : "MPU/ICM";
+      return true;
+    }
+    detach();
+  }
+  for (uint8_t addr : {uint8_t(0x6A), uint8_t(0x6B)}) {           // LSM6DS3/DSL/DSO/DSR, QMI8658
+    if (!attach(bus, addr)) continue;
+    if (imuRead(0x0F, &id, 1) && id >= 0x69 && id <= 0x6C) {
+      imuWrite(0x12, 0x44);                                        // CTRL3_C: block data update, address auto-increment
+      imuWrite(0x10, 0x20);                                        // CTRL1_XL: 26 Hz, +-2 g
+      g_imu = Imu::Lsm;
+      g_imuName = id == 0x6C ? "LSM6DSO" : "LSM6DS3";
+      return true;
+    }
+    if (imuRead(0x00, &id, 1) && id == 0x05) {
+      imuWrite(0x02, 0x40);                                        // CTRL1: address auto-increment, little endian
+      imuWrite(0x03, 0x06);                                        // CTRL2: +-2 g
+      imuWrite(0x08, 0x01);                                        // CTRL7: accelerometer on
+      g_imu = Imu::Qmi;
+      g_imuName = "QMI8658";
+      return true;
+    }
+    detach();
+  }
+  return false;
+}
+
+bool readAccel(float a[3]) {                     // sensor axes, any scale
+  uint8_t b[6];
+  switch (g_imu) {
+    case Imu::Mpu:
+      if (!imuRead(0x3B, b, 6)) return false;
+      for (int i = 0; i < 3; ++i) a[i] = int16_t(uint16_t(b[2 * i] << 8 | b[2 * i + 1]));
+      return true;
+    case Imu::Lsm:
+    case Imu::Qmi:
+      if (!imuRead(g_imu == Imu::Lsm ? 0x28 : 0x35, b, 6)) return false;
+      for (int i = 0; i < 3; ++i) a[i] = int16_t(uint16_t(b[2 * i + 1] << 8 | b[2 * i]));
+      return true;
+    default: return false;
+  }
+}
+
+float panelAxis(const float a[3], int8_t which) { return which > 0 ? a[which - 1] : -a[-which - 1]; }
+
+void motionTask(void*) {
+  uint32_t lastLog = 0;
+  for (;;) {
+    float a[3];
+    if (readAccel(a)) {
+      // At rest an accelerometer reads +1 g pointing up: "down" is the opposite
+      const float x = -panelAxis(a, IMU_PANEL_X), y = -panelAxis(a, IMU_PANEL_Y), z = -panelAxis(a, IMU_PANEL_Z);
+      const uint32_t now = Platform::millis();
+      Rotation::onDown(x, y, z, now);
+      if (now - lastLog >= 10000) {                                // for checking IMU_PANEL_* after fitting
+        lastLog = now;
+        const float g = sqrtf(x * x + y * y + z * z);
+        if (g > 0) ESP_LOGI(MTAG, "down x %.2f y %.2f z %.2f -> %s", x / g, y / g, z / g, Rotation::name(Rotation::wanted()));
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(Power::lowPower() ? MOTION_POLL_LOW_POWER_MS : MOTION_POLL_MS));
+  }
+}
+}  // namespace
+
+void Motion::begin() {
+  if (bsp_i2c_init() != ESP_OK) return;
+  i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
+  if (!bus || !identify(bus)) {
+    ESP_LOGI(MTAG, "no motion sensor: Auto keeps the last orientation");
+    return;
+  }
+  ESP_LOGI(MTAG, "%s found: the screen follows the device", g_imuName);
+  Rotation::setSensorPresent(true);
+  xTaskCreatePinnedToCore(motionTask, "motion", 3072, nullptr, 2, nullptr, 0);
+}
+
+bool        Motion::present() { return g_imu != Imu::None; }
+const char* Motion::chip() { return g_imuName; }

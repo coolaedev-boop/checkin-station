@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string>
 #include <thread>
+#include <zlib.h>
 #include <chrono>
 
 // ---- Platform ------------------------------------------------------------------------
@@ -25,6 +26,10 @@ uint32_t    Platform::millis() { return Sim::now.load(); }
 const char* Platform::dataDir() { return Sim::dataDir.c_str(); }
 void*       Platform::allocLarge(size_t bytes) { return malloc(bytes); }
 void        Platform::freeLarge(void* p) { free(p); }
+bool        Platform::inflate(const uint8_t* z, size_t zLen, uint8_t* out, size_t outLen) {
+  uLongf n = outLen;
+  return uncompress(out, &n, z, zLen) == Z_OK && n == outLen;
+}
 void        Platform::log(const char* tag, const char* fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -59,6 +64,10 @@ void PowerHw::begin(void (*poll)()) {
 }
 float PowerHw::cellVolts() { return Sim::batteryVolts.load(); }
 void  PowerHw::setBacklight(int percent) { Sim::backlight = percent; }
+
+void        Motion::begin() {}
+bool        Motion::present() { return false; }
+const char* Motion::chip() { return "none"; }
 
 void Haptics::begin() {}
 bool Haptics::present() { return true; }

@@ -36,12 +36,13 @@ def pos(n):
     return n["transform"]["m02"], n["transform"]["m12"]
 
 
-def emit(name, node, fmt, keep=lambda n, d: FULL, crop=None, pad=0, root_mode=None, under=None):
+def emit(name, node, fmt, keep=lambda n, d: FULL, crop=None, pad=0, root_mode=None, under=None, compress=False):
     path = os.path.join(out, name + ".svg")
     if under and root_mode is None:
         root_mode = "children"                                # not the frame's own white fill
     open(path, "w").write(R.svg(node, keep, pad=pad, root_mode=root_mode))
-    spec.append({"name": name, "svg": path, "format": fmt, "crop": crop, "figma": gid(node["guid"]), "under": under})
+    spec.append({"name": name, "svg": path, "format": fmt, "crop": crop, "figma": gid(node["guid"]), "under": under,
+                 "compress": compress})
 
 
 def on_pattern(frame, keep):
@@ -80,29 +81,139 @@ def app_keep(frame, with_tabs):
 
 check_in = doc.frame(PAGE, "CheckIn")
 top = doc.children(check_in)
-emit("bg_app", check_in, "rgb565", on_pattern(check_in, app_keep(check_in, False)), under=PATTERN)
+emit("bg_app", check_in, "rgb565", on_pattern(check_in, app_keep(check_in, False)), under=PATTERN, compress=True)
 
 # ---- Bottom tabs, one opaque strip per state: the same static layers plus the tabs ----
 # The active tab stands taller than the others, so the strip starts above it.
 TAB_CROP = [0, 520, 450, 200]
 for name, frame in (("tabs_check_in", "CheckIn"), ("tabs_check_out", "Checkout"), ("tabs_none", "Settings — Overview")):
     f = doc.frame(PAGE, frame)
-    emit(name, f, "rgb565", on_pattern(f, app_keep(f, True)), crop=TAB_CROP, under=PATTERN)
+    emit(name, f, "rgb565", on_pattern(f, app_keep(f, True)), crop=TAB_CROP, under=PATTERN, compress=True)
 
 # ---- Sign-in background: card, heading and field labels are static there -------------
 signin = doc.frame(PAGE, "MainMenu")
 form = doc.find(signin, "Sign-on form")
 hide = ids(n for n in doc.children(signin) if is_status(n) or n.get("name") == "Group 3")
 hide |= ids(c for c in doc.children(form) if c["type"] != "TEXT")    # chips, dropdowns, Create Project
-emit("bg_signin", signin, "rgb565", on_pattern(signin, lambda n, d: SKIP if gid(n["guid"]) in hide else FULL), under=PATTERN)
+emit("bg_signin", signin, "rgb565", on_pattern(signin, lambda n, d: SKIP if gid(n["guid"]) in hide else FULL), under=PATTERN,
+     compress=True)
 
 # ---- Loading screen pieces (the wave is generated on the device) ---------------------
 # Its background is the bare pattern down to the bottom of the wave strip (y 632 in
 # LoadingScreen.cpp); the white wave covers everything below that.
 loading = doc.frame(PAGE, "LoadingScreen")
-emit("bg_loading", loading, "rgb565", lambda n, d: SKIP, crop=[0, 0, 1280, 632], under=PATTERN)
+emit("bg_loading", loading, "rgb565", lambda n, d: SKIP, crop=[0, 0, 1280, 632], under=PATTERN, compress=True)
 emit("logo_group", doc.find(loading, "Group 7"), "rgb565a8")
 emit("loading_text", doc.find(loading, "Loading..", "TEXT"), "a8")
+
+# ---- Portrait (720x1280) ---------------------------------------------------------------
+# There are no portrait frames in the design, so these are composed from the landscape
+# frames' own layers: the top bar narrowed, the status pill moved right-aligned, the bottom
+# wave narrowed and moved down with the tabs, the logo (85%) and gear bottom right, and the
+# cards redrawn at their portrait size with the design's fill, edge and shadow. Keep these
+# numbers in step with the portrait layouts in app/ui (Theme.cpp and the screens).
+PW, PH = 720, 1280
+DOWN = PH - 720                                               # bottom-anchored layers move this far
+APP_CARD_P = (24, 112, 672, 938)
+SIGNIN_CARD_P = (40, 96, 640, 840)
+LOGO_P = (532, 1138, 0.85)                                    # top left, scale
+GEAR_P = (462, 1178)                                          # gear circle's top left
+TAB_CROP_P = [0, PH - 200, 450, 200]
+LOADING_BOTTOM_P = 1172                                       # LoadingScreen.cpp: portrait strip bottom
+
+
+def card_svg(node, x, y, w, h):
+    """A Figma card (fill, 1 px inside edge, drop shadow) redrawn at another size."""
+    fill, fa = R.paint(node["fillPaints"][0], w, h)
+    filt = R.effects(node)
+    r = node.get("cornerRadius", 0)
+    edge = ""
+    strokes = [p for p in (node.get("strokePaints") or []) if p.get("visible", True)]
+    if strokes:
+        sc, sa = R.paint(strokes[0], w, h)
+        sw = node.get("strokeWeight", 1)
+        edge = (f'<rect x="{x + sw / 2}" y="{y + sw / 2}" width="{w - sw}" height="{h - sw}" rx="{r - sw / 2}" '
+                f'fill="none" stroke="{sc}" stroke-opacity="{sa:.4f}" stroke-width="{sw}"/>')
+    return f'<g{filt}><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}" fill-opacity="{fa:.4f}"/></g>{edge}'
+
+
+def compose(name, parts, extra="", crop=None, w=PW, h=PH):
+    """Layers placed by an SVG transform each: (node, keep, transform). extra (the card): drawn first."""
+    R.defs = []
+    body = [extra() if callable(extra) else extra]
+    for node, keep, tf in parts:
+        k = keep if callable(keep) else (lambda n, d, mode=keep: mode)
+        g = R.node(node, k, depth=1)
+        body.append(f'<g transform="{tf}">{g}</g>' if tf else g)
+    path = os.path.join(out, name + ".svg")
+    open(path, "w").write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">'
+                          f'<defs>{"".join(R.defs)}</defs>{"".join(body)}</svg>')
+    spec.append({"name": name, "svg": path, "format": "rgb565", "crop": crop, "figma": "portrait", "compress": True,
+                 "under": {"file": PATTERN, "portrait": True}})
+
+
+def at(node, x, y):
+    """Transform that moves a frame's top-level layer so its top left lands on x, y."""
+    nx, ny = pos(node)
+    return f"translate({x - nx:g} {y - ny:g})"
+
+
+def logo_tf(node):
+    nx, ny = pos(node)
+    x, y, k = LOGO_P
+    return f"translate({x} {y}) scale({k}) translate({-nx:g} {-ny:g})"
+
+
+def chrome_parts(frame, with_title_text):
+    """Top bar, status pill, title marker, bottom wave and logo of a frame, portrait-placed."""
+    top = doc.children(frame)
+    by = lambda name: [n for n in top if n.get("name") == name]
+    label = by("Sign On Label")[0]
+    label_keep = FULL if with_title_text else (lambda n, d: SKIP if n["type"] == "TEXT" else FULL)
+    logo = [n for n in top if n["type"] == "FRAME" and pos(n)[0] > 1000 and pos(n)[1] > 500 and n.get("name", "").startswith("Group")
+            and n.get("name") != "Group 8"][0]
+    return [
+        (by("Rectangle 14")[0], FULL, f"scale({PW / 1280:g} 1)"),              # top bar: same gradient, narrower
+        (by("Rectangle 15")[0], FULL, f"translate({PW - 1280} 0)"),             # status pill, right edge
+        (label, label_keep if callable(label_keep) else (lambda n, d: FULL), ""),
+        (by("Rectangle 13")[0], FULL, f"translate(0 {DOWN}) scale({PW / 1280:g} 1)"),   # bottom wave
+        (logo, FULL, logo_tf(logo)),
+    ]
+
+
+def app_portrait(frame, with_tabs):
+    top = doc.children(frame)
+    card = [n for n in top if n.get("name") in CARDS][0]
+    gear = [n for n in top if n.get("name") == "Group 8"][0]
+    parts = chrome_parts(frame, False)
+    parts.append((gear, lambda n, d: SKIP if n["type"] == "TEXT" else FULL, at(gear, *GEAR_P)))
+    if with_tabs:
+        parts += [(n, FULL, f"translate(0 {DOWN})") for n in top if is_tab(n)]
+    return parts, lambda: card_svg(card, *APP_CARD_P)
+
+
+parts, card = app_portrait(check_in, False)
+compose("bg_app_p", parts, card)
+for name, frame in (("tabs_check_in_p", "CheckIn"), ("tabs_check_out_p", "Checkout"), ("tabs_none_p", "Settings — Overview")):
+    parts, card = app_portrait(doc.frame(PAGE, frame), True)
+    compose(name, parts, card, crop=TAB_CROP_P)
+
+# Sign-in: one column. Field labels baked like landscape; the live chips, dropdowns and
+# Continue are placed by SignOnScreen.cpp at the same portrait coordinates.
+SIGNIN_LABELS_P = {"Class label": (80, 190), "Your name label": (80, 430), "Your project label": (80, 580)}
+form_x, form_y = pos(form)
+sparts = chrome_parts(signin, True)
+heading = doc.find(signin, "Sign In!", "TEXT")
+sparts.append((heading, FULL, at(heading, (PW - heading["size"]["x"]) / 2, SIGNIN_CARD_P[1] + 13)))
+for c in doc.children(form):
+    if c.get("name") in SIGNIN_LABELS_P:
+        x, y = SIGNIN_LABELS_P[c["name"]]
+        cx, cy = pos(c)
+        sparts.append((c, FULL, f"translate({x - cx:g} {y - cy:g})"))
+compose("bg_signin_p", sparts, lambda: card_svg(doc.find(signin, "Rectangle 16"), *SIGNIN_CARD_P))
+
+# Loading: the bare pattern down to the bottom of the portrait wave strip
+compose("bg_loading_p", [], "", crop=[0, 0, PW, LOADING_BOTTOM_P])
 
 # ---- Icons: alpha masks, tinted at runtime -------------------------------------------
 status = {round(pos(n)[0]): n for n in top if is_status(n)}

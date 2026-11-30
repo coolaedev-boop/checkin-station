@@ -3,6 +3,7 @@ dependencies:
   lvgl/lvgl: "9.5.0"
   waveshare/esp32_p4_wifi6_touch_lcd_5: "1.0.4"
   waveshare/esp_lcd_hx8394: "2.1.0"
+  espressif/esp_lcd_touch_gt911: "1.2.1"   # the version touch was checked with
   joltwallet/littlefs: "^1.23.3"
   # Wi-Fi and Bluetooth run on the board's ESP32-C6, reached over SDIO through ESP-Hosted.
   # Same versions as Waveshare's 04_wifistation example on IDF 5.5, so the host side
@@ -10,3 +11,5 @@ dependencies:
   espressif/esp_hosted: "1.4.*"
   espressif/esp_wifi_remote: "0.14.*"
   h2zero/esp-nimble-cpp: "^2.3.1"
+  # Inflate for the compressed backgrounds
+  espressif/zlib: "^1.3.0"

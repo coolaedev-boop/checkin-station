@@ -6,6 +6,7 @@
 
 namespace Theme {
 namespace {
+bool       s_portrait = false;
 lv_style_t s_primary, s_primaryPressed, s_outline, s_outlinePressed, s_disabled;
 lv_style_t s_field, s_list, s_listSelected;
 
@@ -78,6 +79,14 @@ void init() {
   lv_style_set_bg_opa(&s_listSelected, LV_OPA_COVER);
   lv_style_set_text_color(&s_listSelected, color(RED));
 }
+
+void    setOrientation(Orientation o) { s_portrait = isPortrait(o); }
+bool    portrait() { return s_portrait; }
+int32_t screenW() { return s_portrait ? 720 : 1280; }
+int32_t screenH() { return s_portrait ? 1280 : 720; }
+Box     card() { return s_portrait ? Box{24, 112, 672, 938} : Box{72, 86, 1136, 432}; }   // make_assets.py APP_CARD_P
+int32_t listRowW() { return s_portrait ? 616 : 1080; }
+int32_t listRowH() { return s_portrait ? 84 : 64; }
 
 lv_obj_t* plain(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h) {
   lv_obj_t* o = lv_obj_create(parent);
@@ -210,12 +219,12 @@ void styleDropdownValue(lv_obj_t* dd) {
   lv_obj_set_style_text_color(dd, color(lv_dropdown_get_selected(dd) > 0 ? INK_SIGNIN : HINT), 0);
 }
 
-PhotoWell photoWell(lv_obj_t* parent) {
+PhotoWell photoWell(lv_obj_t* parent, int32_t x, int32_t y) {
   // Figma: "Item image display" 381x352 r24 at card (727,35); "ImageDisplay" 353x324 r16 inside it.
   PhotoWell w;
-  rect(parent, CARD_X + 727, CARD_Y + 35, 381, 352, ROW, 24);
-  lv_obj_t* frame = rect(parent, CARD_X + 741, CARD_Y + 49, 353, 324, WHITE, 16, 1, LINE);
-  w.img = image(parent, nullptr, CARD_X + 742, CARD_Y + 50);
+  rect(parent, x, y, PHOTO_WELL_W, PHOTO_WELL_H, ROW, 24);
+  lv_obj_t* frame = rect(parent, x + 14, y + 14, 353, 324, WHITE, 16, 1, LINE);
+  w.img = image(parent, nullptr, x + 15, y + 15);
   w.placeholder = text(frame, "", F_REG_20, MUTED, 0, 0);
   lv_obj_center(w.placeholder);
   clearPhoto(w);
@@ -251,7 +260,7 @@ void clearPhoto(PhotoWell& w) {
 lv_obj_t* listRow(lv_obj_t* list, const char* name, const char* info, bool tick, bool strong) {
   lv_obj_t* r = lv_button_create(list);
   lv_obj_remove_style_all(r);
-  lv_obj_set_size(r, LIST_ROW_W, LIST_ROW_H);
+  lv_obj_set_size(r, listRowW(), listRowH());
   lv_obj_set_style_bg_color(r, color(strong ? ROW : ROW_SOFT), 0);
   lv_obj_set_style_bg_color(r, color(PRESSED), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
@@ -259,17 +268,19 @@ lv_obj_t* listRow(lv_obj_t* list, const char* name, const char* info, bool tick,
   lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   lv_obj_add_event_cb(r, [](lv_event_t*) { Haptics::play(Haptics::Effect::Tick); }, LV_EVENT_PRESSED, nullptr);
 
-  lv_obj_t* left = plain(r, 22, 0, 370, LIST_ROW_H);              // name, then the tick right after it
+  // Landscape: name (+ tick) then the info at x 402, both centred. Portrait: info under the name.
+  const bool p = s_portrait;
+  lv_obj_t* left = plain(r, 22, p ? 6 : 0, p ? 440 : 370, p ? 40 : listRowH());   // name, then the tick right after it
   lv_obj_set_flex_flow(left, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(left, 14, 0);
   lv_obj_t* n = text(left, name, strong ? F_MED_22 : F_REG_22, INK, 0, 0);
-  lv_obj_set_style_max_width(n, 320, 0);
+  lv_obj_set_style_max_width(n, p ? 390 : 320, 0);
   lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
   lv_obj_t* t = icon(left, &img_ic_check, 0, 0, RED);
   setVisible(t, tick);
-  lv_obj_t* i = text(r, info, F_REG_20, MUTED, 402, 0, 520);
-  lv_obj_align(i, LV_ALIGN_LEFT_MID, 402, 0);
+  lv_obj_t* i = text(r, info, F_REG_20, MUTED, p ? 22 : 402, p ? 46 : 0, p ? 440 : 520);
+  if (!p) lv_obj_align(i, LV_ALIGN_LEFT_MID, 402, 0);
   return r;
 }
 
