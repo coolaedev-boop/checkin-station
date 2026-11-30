@@ -26,7 +26,10 @@ lv_obj_t*   g_screens[SCREEN_COUNT] = {};
 ScreenId    g_current  = ScreenId::SignOn;
 bool        g_ready    = false;           // loading screen finished
 bool        g_unlocked = false;           // PIN entered; forgotten when Settings is left
-bool        g_dimmed   = false;
+int         g_backlight = -1;             // percent last set
+lv_obj_t*   g_wakeShield = nullptr;       // over everything while the screen is off: the waking tap presses nothing
+bool        g_lowPowerShown = false;
+int         g_lowWarned = 101;            // lowest low-battery warning given this discharge
 std::string g_heldScan;                   // scanned before anyone signed on
 bool        g_stale[SCREEN_COUNT] = {};   // inventory changed while that screen was hidden
 
@@ -50,9 +53,12 @@ void refreshIfStale(ScreenId id) {
   stale = false;
 }
 
+void warnLowBattery();
+
 void everySecond(lv_timer_t*) {
   if (!g_ready) return;
   Chrome::refreshStatus();
+  warnLowBattery();
   switch (g_current) {
     case ScreenId::Settings:  SettingsScreen::tick(); break;
     case ScreenId::Bluetooth: BluetoothScreen::tick(); break;
@@ -78,16 +84,53 @@ void handleScan(const std::string& code) {
   CheckInScreen::onScan(code);
 }
 
+// Backlight by idle time: dim, and in Low Power Mode dimmer still and then off. The first
+// touch or scan brings it straight back; while it's off a shield takes that first touch.
+int backlightFor(uint32_t inactive) {
+  if (!Power::lowPower()) return inactive >= SCREEN_DIM_MS ? BACKLIGHT_DIM_PERCENT : 100;
+  if (inactive >= LOW_POWER_SCREEN_OFF_MS) return 0;
+  return inactive >= LOW_POWER_DIM_MS ? LOW_POWER_DIM_PERCENT : LOW_POWER_BACKLIGHT;
+}
+
+void updatePower(uint32_t inactive) {
+  const bool lowPower = Power::lowPower();
+  if (lowPower != g_lowPowerShown) {              // frame rate, and say why if nobody chose it
+    g_lowPowerShown = lowPower;
+    lv_timer_t* refr = lv_display_get_refr_timer(lv_display_get_default());
+    if (refr) lv_timer_set_period(refr, lowPower ? LOW_POWER_FRAME_MS : LV_DEF_REFR_PERIOD);
+    if (Power::lastChangeAutomatic())
+      Chrome::toast(lowPower ? "Battery low: Low Power Mode is on" : "Charged: Low Power Mode is off", lowPower);
+    Chrome::refreshStatus();
+    if (g_current == ScreenId::Settings) SettingsScreen::tick();
+  }
+
+  const int level = backlightFor(inactive);
+  if (level != g_backlight) {
+    g_backlight = level;
+    Power::setBacklight(level);
+    Theme::setVisible(g_wakeShield, level == 0);
+  }
+}
+
+// Low battery: a warning at 10% and at 5%, once each per discharge
+void warnLowBattery() {
+  const BatteryStatus b = Power::battery();
+  if (b.state == ChargeState::Charging || b.state == ChargeState::Full) g_lowWarned = 101;
+  else if (b.state == ChargeState::Discharging && b.percent >= 0) {
+    const int step = b.percent <= 5 ? 5 : b.percent <= LOW_BATTERY_PERCENT ? LOW_BATTERY_PERCENT : 101;
+    if (step < g_lowWarned) {
+      g_lowWarned = step;
+      lv_display_trigger_activity(nullptr);       // light the screen so it's seen
+      Chrome::toast(step == 5 ? "Battery at 5%: plug in now" : "Battery low: plug in soon", true);
+    }
+  }
+}
+
 void update(lv_timer_t*) {
   if (!g_ready) return;
   const uint32_t inactive = lv_display_get_inactive_time(nullptr);
 
-  // Backlight: dim when idle, full on the first touch or scan
-  const bool dim = inactive >= SCREEN_DIM_MS;
-  if (dim != g_dimmed) {
-    g_dimmed = dim;
-    Power::setBacklight(dim ? BACKLIGHT_DIM_PERCENT : 100);
-  }
+  updatePower(inactive);
 
   const uint32_t start = Platform::millis();
   std::string code;
@@ -143,7 +186,33 @@ void buildApp() {
   TextEntry::build(g_main);                       // last: covers everything while open
 }
 
+// Serial heartbeat while bringing up hardware: which screen is live and how many frames LVGL drew
+uint32_t g_frames = 0, g_renderStart = 0, g_renderMs = 0, g_renderMax = 0, g_renders = 0;
+void heartbeat(lv_timer_t*) {
+  const Boot::Progress p = Boot::progress();
+  BESS_LOG("ui", "alive: screen=%s frames=%lu render avg %lu ms max %lu ms (%lu) inactive=%lums",
+           g_ready ? "app" : "loading", static_cast<unsigned long>(g_frames),
+           static_cast<unsigned long>(g_renders ? g_renderMs / g_renders : 0), static_cast<unsigned long>(g_renderMax),
+           static_cast<unsigned long>(g_renders), static_cast<unsigned long>(lv_display_get_inactive_time(nullptr)));
+  g_renderMs = g_renderMax = g_renders = 0;
+  (void)p;
+}
+
+void onPress(lv_event_t* e) {
+  lv_point_t pt;
+  lv_indev_get_point(lv_indev_active(), &pt);
+  BESS_LOG("ui", "touch %s at %ld,%ld", lv_event_get_code(e) == LV_EVENT_PRESSED ? "down" : "up",
+           static_cast<long>(pt.x), static_cast<long>(pt.y));
+}
+
+void buildWakeShield() {
+  g_wakeShield = Theme::plain(lv_layer_top(), 0, 0, Theme::SCREEN_W, Theme::SCREEN_H);
+  lv_obj_add_flag(g_wakeShield, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(g_wakeShield, LV_OBJ_FLAG_HIDDEN);
+}
+
 void onLoaded() {
+  BESS_LOG("ui", "loading done, showing Sign In");
   lv_screen_load(g_main);                         // instant: no screen animation
   g_ready = true;
   Nav::go(ScreenId::SignOn);
@@ -222,6 +291,23 @@ void Ui::begin() {
   LoadingScreen::show(onLoaded);                  // on screen within one frame
   buildApp();                                     // built off-screen while the wave runs
   Chrome::buildOverlay();
+  buildWakeShield();                              // last: above the overlay too
   lv_timer_create(update, 10, nullptr);
   lv_timer_create(everySecond, 1000, nullptr);
+  lv_display_t* disp = lv_display_get_default();
+  lv_display_add_event_cb(disp, [](lv_event_t*) { g_renderStart = Platform::millis(); }, LV_EVENT_RENDER_START, nullptr);
+  lv_display_add_event_cb(disp, [](lv_event_t*) {
+    ++g_frames;
+    const uint32_t ms = Platform::millis() - g_renderStart;
+    g_renderMs += ms;
+    ++g_renders;
+    if (ms > g_renderMax) g_renderMax = ms;
+  }, LV_EVENT_RENDER_READY, nullptr);
+  for (lv_indev_t* in = lv_indev_get_next(nullptr); in; in = lv_indev_get_next(in)) {
+    lv_indev_add_event_cb(in, onPress, LV_EVENT_PRESSED, nullptr);
+    lv_indev_add_event_cb(in, onPress, LV_EVENT_RELEASED, nullptr);
+  }
+  lv_timer_create(heartbeat, 2000, nullptr);
+  BESS_LOG("ui", "built: %ux%u", unsigned(lv_display_get_horizontal_resolution(nullptr)),
+           unsigned(lv_display_get_vertical_resolution(nullptr)));
 }

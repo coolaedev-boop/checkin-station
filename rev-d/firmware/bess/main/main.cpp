@@ -10,6 +10,7 @@
 #include "Platform.h"
 #include "Ui.h"
 #include "bsp/esp-bsp.h"
+#include "esp_lv_adapter.h"
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
@@ -71,15 +72,29 @@ extern "C" void app_main() {
 
   bsp_display_cfg_t cfg{};
   cfg.lv_adapter_cfg  = ESP_LV_ADAPTER_DEFAULT_CONFIG();
-  cfg.rotation        = ESP_LV_ADAPTER_ROTATE_90;                       // 720x1280 panel -> 1280x720
-  cfg.tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL;   // no tearing on the wave
+  // 720x1280 portrait panel -> 1280x720 landscape. 270 puts the top of the UI at the board's
+  // header end (90 was upside down in hand). Touch isn't rotated by the adapter, so its flags
+  // must match: the adapter draws logical (x,y) at panel (y, 1279-x) for 270, so touch needs
+  // y mirrored (on the 1280 axis) and then x/y swapped. For 90 it would be mirror_x + swap.
+  cfg.rotation        = ESP_LV_ADAPTER_ROTATE_270;
+  cfg.touch_flags.swap_xy  = 1;
+  cfg.touch_flags.mirror_x = 0;
+  cfg.touch_flags.mirror_y = 1;
+  // Rotated in small chunks by the PPA as they're drawn, with three frame buffers (no tearing).
+  // Needs the PPA hang fix in firmware/patches (build.sh applies it). DOUBLE_DIRECT also works
+  // but rotates every change twice and waits for vsync: about 3x slower on full redraws.
+  cfg.tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL;
   if (!bsp_display_start_with_config(&cfg)) {
     ESP_LOGE(TAG, "display failed to start");
     return;
   }
-  if (bsp_display_lock(-1)) {
+  // Not bsp_display_lock(): BSP 1.0.4 returns esp_lv_adapter_lock()'s esp_err_t as a bool, so it
+  // says "false" exactly when it got the lock (ESP_OK is 0), and the lock is then never released.
+  if (esp_lv_adapter_lock(-1) == ESP_OK) {
     Ui::begin();                                                        // loading screen on the next frame
-    bsp_display_unlock();
+    esp_lv_adapter_unlock();
+  } else {
+    ESP_LOGE(TAG, "couldn't take the LVGL lock");
   }
   bsp_display_backlight_on();
   xTaskCreatePinnedToCore(bootTask, "boot", 8192, nullptr, 4, nullptr, 0);

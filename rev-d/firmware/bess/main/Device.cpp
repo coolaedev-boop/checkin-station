@@ -18,7 +18,6 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
-#include <atomic>
 #include <stdio.h>
 
 // ============================================================================
@@ -74,29 +73,59 @@ SystemMetrics Telemetry::read() {
 }
 
 // ============================================================================
-//  Power: battery voltage on BAT_ADC (GPIO20) through the board's divider
+//  PowerHw: battery voltage on BAT_ADC (GPIO20) through the board's divider
+//  (R12 200K over R15 100K, see Config.h), sampled every 2 s on a small task.
+//  Everything made from those samples is in core/Power.cpp and core/Battery.cpp.
 // ============================================================================
 namespace {
-constexpr int BAT_GPIO = 20;
+constexpr int             BAT_GPIO = 20;
 adc_oneshot_unit_handle_t g_adc = nullptr;
 adc_channel_t             g_chan;
 adc_cali_handle_t         g_cali = nullptr;
-std::atomic<int>          g_percent{-1};
-uint32_t                  g_lastReadMs = 0;
-float                     g_filtered = 0;
+void (*g_poll)() = nullptr;
 
-// Resting Li-ion voltage -> charge, 3.0 V empty, 4.2 V full
-int percentFor(float v) {
-  static const float V[] = {3.00f, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
-  static const int   P[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
-  if (v <= V[0]) return 0;
-  for (int i = 1; i < 12; ++i)
-    if (v < V[i]) return P[i - 1] + int((v - V[i - 1]) / (V[i] - V[i - 1]) * (P[i] - P[i - 1]));
-  return 100;
+void powerTask(void*) {
+  for (;;) {
+    g_poll();
+    vTaskDelay(pdMS_TO_TICKS(PowerHw::POLL_MS));
+  }
+}
+}  // namespace
+
+void PowerHw::begin(void (*poll)()) {
+  g_poll = poll;
+  adc_unit_t unit;
+  if (adc_oneshot_io_to_channel(BAT_GPIO, &unit, &g_chan) == ESP_OK) {
+    adc_oneshot_unit_init_cfg_t ucfg{};
+    ucfg.unit_id = unit;
+    if (adc_oneshot_new_unit(&ucfg, &g_adc) == ESP_OK) {
+      adc_oneshot_chan_cfg_t ccfg{};
+      ccfg.atten    = ADC_ATTEN_DB_12;           // up to ~3.1 V at the pin; a full cell gives 1.4 V
+      ccfg.bitwidth = ADC_BITWIDTH_DEFAULT;
+      adc_oneshot_config_channel(g_adc, g_chan, &ccfg);
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+      adc_cali_curve_fitting_config_t cal{};
+      cal.unit_id  = unit;
+      cal.chan     = g_chan;
+      cal.atten    = ADC_ATTEN_DB_12;
+      cal.bitwidth = ADC_BITWIDTH_DEFAULT;
+      if (adc_cali_create_scheme_curve_fitting(&cal, &g_cali) != ESP_OK) g_cali = nullptr;
+#endif
+    } else {
+      g_adc = nullptr;
+    }
+  }
+  if (!g_adc) ESP_LOGW("power", "battery ADC unavailable");
+  else {
+    const float v = cellVolts();
+    ESP_LOGI("power", "battery %.3f V at boot (pin %.3f V, %s)", v, v / BATTERY_DIVIDER, g_cali ? "calibrated" : "raw");
+  }
+  poll();                                        // a first reading before the screens ask
+  xTaskCreatePinnedToCore(powerTask, "power", 4096, nullptr, 1, nullptr, 0);
 }
 
-void sample() {
-  if (!g_adc) return;
+float PowerHw::cellVolts() {
+  if (!g_adc) return -1.f;
   int sum = 0, n = 0;
   for (int i = 0; i < 16; ++i) {
     int raw = 0, mv = 0;
@@ -105,49 +134,11 @@ void sample() {
     else sum += raw * 3300 / 4095;
     ++n;
   }
-  if (!n) return;
-  const float volts = sum / float(n) / 1000.f * BATTERY_DIVIDER;
-  if (volts < 2.5f) {                          // nothing on the battery socket (USB power only)
-    g_percent = -1;
-    g_filtered = 0;
-    return;
-  }
-  g_filtered = g_filtered == 0 ? volts : g_filtered * 0.8f + volts * 0.2f;   // smooth out load dips
-  g_percent = percentFor(g_filtered);
-}
-}  // namespace
-
-void Power::begin() {
-  adc_unit_t unit;
-  if (adc_oneshot_io_to_channel(BAT_GPIO, &unit, &g_chan) != ESP_OK) return;
-  adc_oneshot_unit_init_cfg_t ucfg{};
-  ucfg.unit_id = unit;
-  if (adc_oneshot_new_unit(&ucfg, &g_adc) != ESP_OK) return;
-  adc_oneshot_chan_cfg_t ccfg{};
-  ccfg.atten    = ADC_ATTEN_DB_12;
-  ccfg.bitwidth = ADC_BITWIDTH_DEFAULT;
-  adc_oneshot_config_channel(g_adc, g_chan, &ccfg);
-#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
-  adc_cali_curve_fitting_config_t cal{};
-  cal.unit_id  = unit;
-  cal.chan     = g_chan;
-  cal.atten    = ADC_ATTEN_DB_12;
-  cal.bitwidth = ADC_BITWIDTH_DEFAULT;
-  if (adc_cali_create_scheme_curve_fitting(&cal, &g_cali) != ESP_OK) g_cali = nullptr;
-#endif
-  sample();
+  if (!n) return -1.f;
+  return sum / float(n) / 1000.f * BATTERY_DIVIDER;
 }
 
-int Power::batteryPercent() {                  // UI calls this once a second; sample every 5 s
-  const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
-  if (now - g_lastReadMs >= 5000) {
-    g_lastReadMs = now;
-    sample();
-  }
-  return g_percent.load();
-}
-
-void Power::setBacklight(int percent) { bsp_display_brightness_set(percent); }
+void PowerHw::setBacklight(int percent) { bsp_display_brightness_set(percent); }
 
 // ============================================================================
 //  Haptics: DRV2605L (I2C 0x5A on the BSP bus) driving a 180 Hz X-axis LRA
@@ -263,5 +254,7 @@ void Haptics::begin() {
 bool Haptics::present() { return g_queue != nullptr; }
 
 void Haptics::play(Effect e) {
+  // Low Power Mode keeps only the haptics that tell you something
+  if (Power::lowPower() && (e == Effect::Tap || e == Effect::Tick || e == Effect::ToggleOn || e == Effect::ToggleOff)) return;
   if (g_queue) xQueueSend(g_queue, &e, 0);     // never blocks the UI
 }

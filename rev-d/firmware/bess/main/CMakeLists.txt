@@ -1,7 +1,14 @@
 # The app (app/core, app/ui, generated assets) is shared with the Mac simulator.
 set(APP ${CMAKE_CURRENT_LIST_DIR}/../../../app)
-file(GLOB APP_SRCS ${APP}/core/*.cpp ${APP}/ui/*.cpp)
-file(GLOB FONT_SRCS ${APP}/assets/generated/fonts/*.c)
+# CONFIGURE_DEPENDS: a new app file is picked up without a manual reconfigure. IDF also
+# reads this file in script mode, where that option isn't allowed.
+if(CMAKE_SCRIPT_MODE_FILE)
+    set(GLOB_DEPENDS "")
+else()
+    set(GLOB_DEPENDS CONFIGURE_DEPENDS)
+endif()
+file(GLOB APP_SRCS ${GLOB_DEPENDS} ${APP}/core/*.cpp ${APP}/ui/*.cpp)
+file(GLOB FONT_SRCS ${GLOB_DEPENDS} ${APP}/assets/generated/fonts/*.c)
 
 idf_component_register(
     SRCS "main.cpp" "Device.cpp" "Network.cpp" "Cloud.cpp" "Scanner.cpp" "PhotoDecode.cpp"

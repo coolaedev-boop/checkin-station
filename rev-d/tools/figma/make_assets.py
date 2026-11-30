@@ -4,11 +4,16 @@ Usage: python3 -I make_assets.py <decoded.json> <images_dir> <build_dir>
 Writes one SVG per asset plus build_dir/spec.json for render_assets.js.
 
 What gets baked and what stays live:
-  Everything that never changes on a screen (gradients, the bottom wave, card bodies with
+  Everything that never changes on a screen (the bottom wave, card bodies with
   their large soft shadows, the logo, the gear button) is flattened into one opaque
   RGB565 background per layout. Shadows are the most expensive thing LVGL can draw, so
   they are drawn once here instead of every frame on the P4. Text, buttons, lists and
   status icons stay live LVGL objects on top.
+
+  The background: every frame's "Background" layer is a white to #FFBEBE gradient, which
+  bands in 16-bit color. It's replaced by design/Background.jpg, the same gradient
+  pre-dithered as a pattern of pink dots. render_assets.js puts each baked screen on top
+  of that image and copies the image's pixels unchanged wherever nothing covers it.
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +21,7 @@ import figsvg
 from figsvg import FULL, SELF, SKIP, gid
 
 doc_json, images_dir, out = sys.argv[1:4]
+PATTERN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "design", "Background.jpg")
 os.makedirs(out, exist_ok=True)
 doc = figsvg.Doc(json.load(open(doc_json)), images_dir)
 # One border weight for every outlined control (keep in step with Theme::BORDER in app/ui/Theme.h).
@@ -30,10 +36,18 @@ def pos(n):
     return n["transform"]["m02"], n["transform"]["m12"]
 
 
-def emit(name, node, fmt, keep=lambda n, d: FULL, crop=None, pad=0, root_mode=None):
+def emit(name, node, fmt, keep=lambda n, d: FULL, crop=None, pad=0, root_mode=None, under=None):
     path = os.path.join(out, name + ".svg")
+    if under and root_mode is None:
+        root_mode = "children"                                # not the frame's own white fill
     open(path, "w").write(R.svg(node, keep, pad=pad, root_mode=root_mode))
-    spec.append({"name": name, "svg": path, "format": fmt, "crop": crop, "figma": gid(node["guid"])})
+    spec.append({"name": name, "svg": path, "format": fmt, "crop": crop, "figma": gid(node["guid"]), "under": under})
+
+
+def on_pattern(frame, keep):
+    """Draw a whole frame over the dithered background image instead of its gradient layer."""
+    gradient = ids(c for c in doc.children(frame) if c.get("name") == "Background")
+    return lambda n, d: SKIP if gid(n["guid"]) in gradient else keep(n, d)
 
 
 def is_status(n):          # Bluetooth / Wi-Fi / cloud / battery icons and the battery percent
@@ -66,24 +80,27 @@ def app_keep(frame, with_tabs):
 
 check_in = doc.frame(PAGE, "CheckIn")
 top = doc.children(check_in)
-emit("bg_app", check_in, "rgb565", app_keep(check_in, False))
+emit("bg_app", check_in, "rgb565", on_pattern(check_in, app_keep(check_in, False)), under=PATTERN)
 
 # ---- Bottom tabs, one opaque strip per state: the same static layers plus the tabs ----
 # The active tab stands taller than the others, so the strip starts above it.
 TAB_CROP = [0, 520, 450, 200]
 for name, frame in (("tabs_check_in", "CheckIn"), ("tabs_check_out", "Checkout"), ("tabs_none", "Settings — Overview")):
     f = doc.frame(PAGE, frame)
-    emit(name, f, "rgb565", app_keep(f, True), crop=TAB_CROP)
+    emit(name, f, "rgb565", on_pattern(f, app_keep(f, True)), crop=TAB_CROP, under=PATTERN)
 
 # ---- Sign-in background: card, heading and field labels are static there -------------
 signin = doc.frame(PAGE, "MainMenu")
 form = doc.find(signin, "Sign-on form")
 hide = ids(n for n in doc.children(signin) if is_status(n) or n.get("name") == "Group 3")
 hide |= ids(c for c in doc.children(form) if c["type"] != "TEXT")    # chips, dropdowns, Create Project
-emit("bg_signin", signin, "rgb565", lambda n, d: SKIP if gid(n["guid"]) in hide else FULL)
+emit("bg_signin", signin, "rgb565", on_pattern(signin, lambda n, d: SKIP if gid(n["guid"]) in hide else FULL), under=PATTERN)
 
-# ---- Loading screen pieces (its background and wave are generated on the device) -----
+# ---- Loading screen pieces (the wave is generated on the device) ---------------------
+# Its background is the bare pattern down to the bottom of the wave strip (y 632 in
+# LoadingScreen.cpp); the white wave covers everything below that.
 loading = doc.frame(PAGE, "LoadingScreen")
+emit("bg_loading", loading, "rgb565", lambda n, d: SKIP, crop=[0, 0, 1280, 632], under=PATTERN)
 emit("logo_group", doc.find(loading, "Group 7"), "rgb565a8")
 emit("loading_text", doc.find(loading, "Loading..", "TEXT"), "a8")
 

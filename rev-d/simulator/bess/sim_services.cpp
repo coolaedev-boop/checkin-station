@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
+#include <thread>
+#include <chrono>
 
 // ---- Platform ------------------------------------------------------------------------
 namespace Sim {
@@ -40,9 +42,23 @@ SystemMetrics Telemetry::read() {
 }
 const char* Telemetry::deviceId() { return "SIM000000001"; }
 
-void Power::begin() {}
-int  Power::batteryPercent() { return 82; }
-void Power::setBacklight(int percent) { Sim::backlight = percent; }
+// Battery: a steady 3.95 V cell, polled every 2 s of simulated time on its own thread
+// (like the P4's power task). The estimator in core/ turns it into the status shown.
+void PowerHw::begin(void (*poll)()) {
+  std::thread([poll] {
+    uint32_t last = Sim::now.load();
+    for (;;) {
+      const uint32_t now = Sim::now.load();
+      if (now - last >= PowerHw::POLL_MS) {
+        last = now;
+        poll();
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }).detach();
+}
+float PowerHw::cellVolts() { return Sim::batteryVolts.load(); }
+void  PowerHw::setBacklight(int percent) { Sim::backlight = percent; }
 
 void Haptics::begin() {}
 bool Haptics::present() { return true; }

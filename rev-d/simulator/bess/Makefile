@@ -57,6 +57,14 @@ $(BUILD)/sim_services.o: sim_services.cpp sim.h
 $(BUILD)/main.o: main.mm sim.h lv_conf.h
 	$(CXX) $(CXXFLAGS) -fobjc-arc -MMD -MP -c "$<" -o "$@"
 
+.PHONY: test
+test: $(BUILD)/battery_test
+	$<
+
+$(BUILD)/battery_test: battery_test.cpp $(APP)/core/Battery.cpp $(APP)/core/Battery.h $(APP)/config/Config.h
+	@mkdir -p "$(@D)"
+	$(CXX) -O1 -std=c++17 -Wall -Wextra -I$(APP)/core -I$(APP)/services -I$(APP)/config battery_test.cpp $(APP)/core/Battery.cpp -o $@
+
 .PHONY: shots
 shots: $(BUILD)/bess-sim
 	@rm -rf $(BUILD)/data && mkdir -p $(BUILD)/data && cp -R fixtures/. $(BUILD)/data/

@@ -1,6 +1,7 @@
 // Chrome: what stays put while screens change. The heavy art (gradient, wave, card,
 // shadow, logo, gear) is one baked image; this file only places the live parts over it.
 #include "Cloud.h"
+#include "Config.h"
 #include "Device.h"
 #include "Network.h"
 #include "Scanner.h"
@@ -27,7 +28,7 @@ lv_obj_t* g_tabHits[3] = {};
 lv_obj_t* g_gear = nullptr;
 lv_obj_t* g_gearLabel = nullptr;
 int8_t    g_okShown[3] = {-1, -1, -1};
-int       g_batteryShown = -2;
+int       g_batteryShown = INT32_MIN;
 
 lv_obj_t*   g_toast = nullptr;
 lv_obj_t*   g_toastText = nullptr;
@@ -153,13 +154,20 @@ void refreshStatus() {
     lv_obj_set_style_image_recolor(g_icons[i], color(ok[i] ? BLACK : STATUS_OFF), 0);
   }
 
-  const int pct = Power::batteryPercent();
-  if (pct != g_batteryShown) {
-    g_batteryShown = pct;
+  // Battery: green on charge, amber in Low Power Mode, red when low. One key for everything
+  // shown, so the icon is only restyled (and redrawn) when something actually changed.
+  const BatteryStatus b = Power::battery();
+  const int  pct = b.percent;
+  const bool onCharge = b.state == ChargeState::Charging || b.state == ChargeState::Full;
+  const int  look = onCharge ? 1 : Power::lowPower() ? 2 : pct >= 0 && pct <= LOW_BATTERY_PERCENT ? 3 : 0;
+  const int  key = pct * 8 + look;
+  if (key != g_batteryShown) {
+    g_batteryShown = key;
     for (int i = 0; i < 4; ++i) setVisible(g_batteryBars[i], pct >= 0 && pct > i * 25 + 5);
-    const uint32_t tint = pct >= 0 && pct <= 10 ? RED : BLACK;
+    static const uint32_t TINTS[] = {BLACK, CHARGING, SAVER, RED};
+    const uint32_t tint = TINTS[look];
     lv_obj_set_style_image_recolor(g_battery, color(pct < 0 ? STATUS_OFF : tint), 0);
-    for (lv_obj_t* b : g_batteryBars) lv_obj_set_style_bg_color(b, color(tint), 0);
+    for (lv_obj_t* bar : g_batteryBars) lv_obj_set_style_bg_color(bar, color(tint), 0);
     setTextIfChanged(g_percent, pct < 0 ? "" : (std::to_string(pct) + "%").c_str());
   }
 }

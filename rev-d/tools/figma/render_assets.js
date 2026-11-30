@@ -6,8 +6,12 @@
 // out_dir/assets.c           the descriptors
 // out_dir/assets.S           .incbin of every .bin (no 10 MB hex arrays to compile)
 //
-// RGB565 output is ordered-dithered (Bayer 8x8): the pink gradients would band badly in
+// RGB565 output is ordered-dithered (Bayer 8x8): soft edges and shadows would band in
 // 16-bit color otherwise. Dithering here costs nothing on the device.
+//
+// An asset with "under" sits on top of that image (design/Background.jpg, the background
+// already dithered as a dot pattern). Wherever the asset is fully transparent, the image's
+// pixels are copied as they are: no second dither on top of the first.
 const { Resvg } = require('@resvg/resvg-js');
 const fs = require('fs');
 const path = require('path');
@@ -28,6 +32,20 @@ function rgb565(r, g, b, x, y, dither) {
 }
 
 const CF = { rgb565: 'LV_COLOR_FORMAT_RGB565', rgb565a8: 'LV_COLOR_FORMAT_RGB565A8', a8: 'LV_COLOR_FORMAT_A8' };
+const underCache = new Map();
+function loadUnder(file, w, h) {   // decoded by resvg itself, drawn 1:1 so no pixel is resampled
+  const key = `${file}@${w}x${h}`;
+  if (!underCache.has(key)) {
+    const b64 = fs.readFileSync(file).toString('base64');
+    const mime = /\.png$/i.test(file) ? 'image/png' : 'image/jpeg';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+      `<image href="data:${mime};base64,${b64}" x="0" y="0" width="${w}" height="${h}" image-rendering="optimizeSpeed"/></svg>`;
+    const img = new Resvg(svg, { background: 'rgba(0,0,0,0)', font: { loadSystemFonts: false } }).render();
+    underCache.set(key, Buffer.from(img.pixels));
+  }
+  return underCache.get(key);
+}
+
 const decls = [];
 const descs = [];
 const incbins = [];
@@ -48,6 +66,8 @@ for (const a of spec) {
     if (al && al < 255) for (let k = 0; k < 3; k++) px[i + k] = Math.min(255, Math.round((px[i + k] * 255) / al));
   }
 
+  const under = a.under ? loadUnder(a.under, img.width, img.height) : null;
+
   let data, stride;
   if (a.format === 'a8') {
     stride = W;
@@ -60,9 +80,11 @@ for (const a of spec) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = src(x, y);
       const al = px[i + 3];
-      // opaque output: composite on white (the screens are white underneath)
-      const mix = (c) => (a.format === 'rgb565' ? Math.round((c * al + 255 * (255 - al)) / 255) : c);
-      color.writeUInt16LE(rgb565(mix(px[i]), mix(px[i + 1]), mix(px[i + 2]), x + x0, y + y0, true), (y * W + x) * 2);
+      // opaque output: composite on the background image, or on white (the screens are white underneath)
+      const back = (k) => (under ? under[i + k] : 255);
+      const mix = (c, k) => (a.format === 'rgb565' ? Math.round((c * al + back(k) * (255 - al)) / 255) : c);
+      const dither = !(under && al === 0);
+      color.writeUInt16LE(rgb565(mix(px[i], 0), mix(px[i + 1], 1), mix(px[i + 2], 2), x + x0, y + y0, dither), (y * W + x) * 2);
       alpha[y * W + x] = al;
     }
     data = a.format === 'rgb565a8' ? Buffer.concat([color, alpha]) : color;

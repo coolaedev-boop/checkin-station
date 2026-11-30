@@ -1,6 +1,7 @@
 // Wi-Fi on the ESP32-C6 (esp_wifi_remote over ESP-Hosted: the normal esp_wifi API).
 // Ported from the S3 station's Network.cpp: same states, same "only save a network once
 // it actually connects" rule, same retry timing.
+#include "Device.h"
 #include "Network.h"
 #include "Config.h"
 #include "Platform.h"
@@ -296,9 +297,26 @@ void refreshRssi() {
   g_status.rssi = rssi;
 }
 
+// Low Power Mode: the C6's radio sleeps between beacons it must hear (max modem sleep)
+// instead of after every one. Adds some latency to each request, saves most radio power.
+void applyPowerSave() {
+  static int applied = -1;
+  const int want = Power::lowPower() ? 1 : 0;
+  if (want == applied) return;
+  const esp_err_t err = esp_wifi_set_ps(want ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
+  if (err == ESP_OK) {
+    applied = want;
+    ESP_LOGI(TAG, "radio power save: %s", want ? "max" : "normal");
+  } else if (applied == -1) {
+    applied = -2;                                  // log once, keep trying quietly
+    ESP_LOGW(TAG, "esp_wifi_set_ps failed: %s", esp_err_to_name(err));
+  }
+}
+
 void wifiTask(void*) {
   if (!g_active.ssid.empty()) startAttempt(g_active, false, 0);
   for (uint32_t pass = 0;; ++pass) {
+    if (pass % 10 == 0) applyPowerSave();
     handleCommands();
     driveAttempt();
     startScanIfIdle();

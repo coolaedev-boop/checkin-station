@@ -20,9 +20,12 @@ CONFIG_LV_DEF_REFR_PERIOD=16
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
-CONFIG_LV_USE_PPA=y
-# PPA needs LVGL draw buffers aligned to the 128-byte L2 cache line
+# LVGL's own PPA draw unit is off: its output buffers aren't cache-line sized here and it
+# logged errors on real hardware. The display adapter still uses the PPA for the rotation.
+CONFIG_LV_USE_PPA=n
 CONFIG_LV_DRAW_BUF_ALIGN=128
+# Both cores draw (LVGL splits each area between two software draw units)
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 CONFIG_LV_USE_DRAW_SW_ASM_RISCV_V=n
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_USE_PERF_MONITOR=n

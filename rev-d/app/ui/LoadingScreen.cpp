@@ -1,11 +1,12 @@
-// Loading screen (Figma "LoadingScreen"): the pink gradient, three stacked waves that
-// drift sideways, a 10-segment progress bar, the photo count and the logo.
+// Loading screen (Figma "LoadingScreen"): the dithered pink background, three stacked waves
+// that drift sideways, a 10-segment progress bar, the photo count and the logo.
 //
-// Why it's cheap at 60 fps: the waves are one strip image generated at boot that holds
-// one and a bit periods of the wave over the gradient. Moving it is a plain copy of an
-// opaque image, and only the strip's rows are redrawn each frame. The strip and the
-// background are ordered-dithered when they're generated, so the gradient doesn't band
-// in 16-bit color. Both buffers are freed when the screen closes.
+// Why it's cheap at 60 fps: the waves are two strip images generated at boot that hold one
+// and a bit periods of the wave. Moving them is a copy, and only the strips' rows are redrawn
+// each frame. The background (img_bg_loading) is the pre-dithered dot pattern; it has to stay
+// still while the wave moves, so the upper strip is transparent above the top wave edge
+// (RGB565A8) and the lower strip, which only ever holds the solid bands, is plain opaque
+// RGB565. Both strips are freed when the screen closes.
 #include "Config.h"
 #include "Device.h"
 #include "Platform.h"
@@ -23,10 +24,11 @@ namespace {
 // Figma: wave group at y 277; top band #FF8585, middle #FFB2B2 79 px lower, white 149.5 px lower.
 // The design's crest is at x≈395 (y 307) and trough at x≈905 (y 473): a period of 1020 px.
 constexpr int32_t PERIOD  = 1020;
-constexpr int32_t STRIP_Y = 296, STRIP_H = 336;            // every row the wave edges ever touch
-constexpr int32_t STRIP_W = SCREEN_W + PERIOD;
 constexpr float   MID_Y = 390.f, AMPLITUDE = 83.f, CREST_X = 395.f;
 constexpr float   BAND2 = 79.f, BAND3 = 149.5f;
+constexpr int32_t TOP_Y   = int32_t(MID_Y - AMPLITUDE) - 1;   // first row the top edge touches
+constexpr int32_t SPLIT_Y = int32_t(MID_Y + AMPLITUDE) + 2;   // below this the top band covers every column
+constexpr int32_t STRIP_W = SCREEN_W + PERIOD;
 constexpr uint32_t DRIFT_MS = 8000;                         // one period per 8 s (~2 px per frame)
 constexpr int SEGMENTS = 10;
 
@@ -37,15 +39,16 @@ const uint8_t BAYER[64] = {0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 
 struct Rgb { float r, g, b; };
 
 lv_obj_t*      g_screen = nullptr;
-lv_obj_t*      g_strip = nullptr;
+lv_obj_t*      g_upper = nullptr;                          // TOP_Y..SPLIT_Y, transparent above the wave
+lv_obj_t*      g_lower = nullptr;                          // SPLIT_Y..bottom of the background image
 lv_obj_t*      g_segments[SEGMENTS] = {};
 lv_obj_t*      g_percent = nullptr;
 lv_obj_t*      g_count = nullptr;
 lv_obj_t*      g_countLabel = nullptr;
 lv_timer_t*    g_poll = nullptr;
-lv_image_dsc_t g_bgDsc{}, g_stripDsc{};
-uint16_t*      g_bgPx = nullptr;
-uint16_t*      g_stripPx = nullptr;
+lv_image_dsc_t g_upperDsc{}, g_lowerDsc{};
+uint8_t*       g_upperPx = nullptr;
+uint16_t*      g_lowerPx = nullptr;
 uint32_t       g_shownAt = 0;
 int            g_litShown = -1;
 void (*g_onDone)() = nullptr;
@@ -54,11 +57,6 @@ inline uint16_t pack(Rgb c, int x, int y) {               // RGB565 with Bayer 8
   const float t = (BAYER[(y & 7) * 8 + (x & 7)] + 0.5f) / 64.f;
   auto q = [t](float v, int levels) { int n = int(v * levels / 255.f + t); return n > levels ? levels : n; };
   return uint16_t((q(c.r, 31) << 11) | (q(c.g, 63) << 5) | q(c.b, 31));
-}
-
-Rgb gradient(float y) {                                    // Figma "Background": white -> #FFBEBE, top to bottom
-  const float t = y / SCREEN_H;
-  return {255.f, 255.f - 65.f * t, 255.f - 65.f * t};
 }
 
 Rgb mix(Rgb a, Rgb b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
@@ -70,45 +68,50 @@ float waveTop(float x) {
   return MID_Y - AMPLITUDE * asinf(K * c) / asinf(K);
 }
 
+int32_t bottomY() { return int32_t(img_bg_loading.header.h); }   // the white wave covers the rest
+
 void makeImages() {
-  g_bgPx    = static_cast<uint16_t*>(Platform::allocLarge(size_t(SCREEN_W) * SCREEN_H * 2));
-  g_stripPx = static_cast<uint16_t*>(Platform::allocLarge(size_t(STRIP_W) * STRIP_H * 2));
-  if (!g_bgPx || !g_stripPx) return;
+  const int32_t upperH = SPLIT_Y - TOP_Y, lowerH = bottomY() - SPLIT_Y;
+  g_upperPx = static_cast<uint8_t*>(Platform::allocLarge(size_t(STRIP_W) * upperH * 3));
+  g_lowerPx = static_cast<uint16_t*>(Platform::allocLarge(size_t(STRIP_W) * lowerH * 2));
+  if (!g_upperPx || !g_lowerPx) return;
+  uint16_t* upperColor = reinterpret_cast<uint16_t*>(g_upperPx);
+  uint8_t*  upperAlpha = g_upperPx + size_t(STRIP_W) * upperH * 2;   // RGB565A8: colors, then alphas
 
-  // Background: gradient down to the strip, white below it (under the white wave)
-  for (int32_t y = 0; y < SCREEN_H; ++y) {
-    const Rgb c = y < STRIP_Y + STRIP_H ? gradient(y + .5f) : Rgb{255, 255, 255};
-    for (int32_t x = 0; x < SCREEN_W; ++x) g_bgPx[size_t(y) * SCREEN_W + x] = pack(c, x, y);
-  }
-
-  // Strip: per column, three edges; each pixel blends by how much of it lies below each edge
+  // Per column, three edges; each pixel takes the band colors by how much of it lies below
+  // each edge. Above the top edge it's transparent, so the dot pattern shows through.
   const Rgb band1{255, 133, 133}, band2{255, 178, 178}, white{255, 255, 255};
   for (int32_t x = 0; x < STRIP_W; ++x) {
     const float e0 = waveTop(x + .5f), e1 = e0 + BAND2, e2 = e0 + BAND3;
-    for (int32_t r = 0; r < STRIP_H; ++r) {
-      const float y = float(STRIP_Y + r);
-      auto below = [y](float e) { const float c = y + 1.f - e; return c < 0 ? 0.f : c > 1 ? 1.f : c; };
-      const float c0 = below(e0), c1 = below(e1), c2 = below(e2);
-      Rgb c = mix(gradient(y + .5f), band1, c0);
-      c = mix(c, band2, c1);
-      c = mix(c, white, c2);
-      g_stripPx[size_t(r) * STRIP_W + x] = pack(c, x, STRIP_Y + r);
+    for (int32_t y = TOP_Y; y < bottomY(); ++y) {
+      auto below = [y](float e) { const float c = float(y) + 1.f - e; return c < 0 ? 0.f : c > 1 ? 1.f : c; };
+      const Rgb c = mix(mix(band1, band2, below(e1)), white, below(e2));
+      if (y < SPLIT_Y) {
+        const size_t i = size_t(y - TOP_Y) * STRIP_W + x;
+        upperColor[i] = pack(c, x, y);
+        upperAlpha[i] = uint8_t(lroundf(below(e0) * 255.f));
+      } else {
+        g_lowerPx[size_t(y - SPLIT_Y) * STRIP_W + x] = pack(c, x, y);
+      }
     }
   }
-  auto fill = [](lv_image_dsc_t& d, void* px, int32_t w, int32_t h) {
+  auto fill = [](lv_image_dsc_t& d, const void* px, lv_color_format_t cf, int32_t h, uint32_t bytesPerPx) {
     d.header.magic  = LV_IMAGE_HEADER_MAGIC;
-    d.header.cf     = LV_COLOR_FORMAT_RGB565;
-    d.header.w      = w;
+    d.header.cf     = cf;
+    d.header.w      = STRIP_W;
     d.header.h      = h;
-    d.header.stride = w * 2;
-    d.data_size     = uint32_t(w) * h * 2;
+    d.header.stride = STRIP_W * 2;
+    d.data_size     = uint32_t(STRIP_W) * h * bytesPerPx;
     d.data          = static_cast<const uint8_t*>(px);
   };
-  fill(g_bgDsc, g_bgPx, SCREEN_W, SCREEN_H);
-  fill(g_stripDsc, g_stripPx, STRIP_W, STRIP_H);
+  fill(g_upperDsc, g_upperPx, LV_COLOR_FORMAT_RGB565A8, upperH, 3);
+  fill(g_lowerDsc, g_lowerPx, LV_COLOR_FORMAT_RGB565, lowerH, 2);
 }
 
-void setX(void* obj, int32_t v) { lv_obj_set_x(static_cast<lv_obj_t*>(obj), v); }
+void setX(void*, int32_t v) {                              // both strips move as one
+  lv_obj_set_x(g_upper, v);
+  lv_obj_set_x(g_lower, v);
+}
 
 void poll(lv_timer_t*) {
   const Boot::Progress p = Boot::progress();
@@ -133,11 +136,13 @@ void poll(lv_timer_t*) {
     if (done) done();                                      // loads the app screen
     lv_obj_delete(g_screen);                               // also stops the wave animation
     g_screen = nullptr;
-    lv_image_cache_drop(&g_bgDsc);
-    lv_image_cache_drop(&g_stripDsc);
-    Platform::freeLarge(g_bgPx);
-    Platform::freeLarge(g_stripPx);
-    g_bgPx = g_stripPx = nullptr;
+    lv_image_cache_drop(&g_upperDsc);
+    lv_image_cache_drop(&g_lowerDsc);
+    Platform::freeLarge(g_upperPx);
+    Platform::freeLarge(g_lowerPx);
+    g_upperPx = nullptr;
+    g_lowerPx = nullptr;
+    g_upper = g_lower = nullptr;
   }
 }
 }  // namespace
@@ -146,18 +151,22 @@ void show(void (*onDone)()) {
   g_onDone  = onDone;
   g_shownAt = Platform::millis();
   makeImages();
+  BESS_LOG("loading", "wave %s in %lu ms", g_upperPx && g_lowerPx ? "ready" : "MISSING",
+           static_cast<unsigned long>(Platform::millis() - g_shownAt));
 
   g_screen = lv_obj_create(nullptr);
   lv_obj_remove_style_all(g_screen);
   lv_obj_remove_flag(g_screen, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_style_bg_color(g_screen, lv_color_white(), 0);
   lv_obj_set_style_bg_opa(g_screen, LV_OPA_COVER, 0);
-  if (g_bgPx) image(g_screen, &g_bgDsc, 0, 0);
-  if (g_stripPx) {
-    g_strip = image(g_screen, &g_stripDsc, 0, STRIP_Y);
+  image(g_screen, &img_bg_loading, 0, 0);
+  rect(g_screen, 0, bottomY(), SCREEN_W, SCREEN_H - bottomY(), WHITE, 0);
+  if (g_upperPx && g_lowerPx) {
+    g_upper = image(g_screen, &g_upperDsc, 0, TOP_Y);
+    g_lower = image(g_screen, &g_lowerDsc, 0, SPLIT_Y);
     lv_anim_t a;
     lv_anim_init(&a);
-    lv_anim_set_var(&a, g_strip);
+    lv_anim_set_var(&a, g_upper);
     lv_anim_set_exec_cb(&a, setX);
     lv_anim_set_values(&a, 0, -PERIOD);
     lv_anim_set_duration(&a, DRIFT_MS);

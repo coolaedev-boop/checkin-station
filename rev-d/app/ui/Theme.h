@@ -36,6 +36,8 @@ constexpr uint32_t PRESSED    = 0xFFE3E6;   // outlined control while pressed
 constexpr uint32_t WHITE      = 0xFFFFFF;
 constexpr uint32_t BLACK      = 0x000000;
 constexpr uint32_t STATUS_OFF = 0xB9A9AC;   // status icon when that link is down
+constexpr uint32_t CHARGING   = 0x1E9E4A;   // battery icon while charging or charged
+constexpr uint32_t SAVER      = 0xE09A00;   // battery icon in Low Power Mode
 
 constexpr int32_t BORDER = 5;               // every outlined control
 constexpr int32_t SCREEN_W = 1280, SCREEN_H = 720;

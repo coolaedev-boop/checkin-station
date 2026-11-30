@@ -13,6 +13,7 @@
 #include "Session.h"
 #include "Ui.h"
 #include "lvgl.h"
+#include "Device.h"
 #include "sim.h"
 #include <algorithm>
 #include <chrono>
@@ -123,6 +124,11 @@ int shots(const std::string& dir) {
   Nav::unlockSettings();
   step(1100);
   savePng(dir + "/07_settings.png");
+  Power::setLowPower(true);
+  step(1100);
+  savePng(dir + "/07b_settings_low_power.png");
+  Power::setLowPower(false);
+  step(1100);
   Nav::go(ScreenId::Bluetooth);
   BluetoothScreen::refreshList();
   step(100);
@@ -138,7 +144,7 @@ int shots(const std::string& dir) {
   step(50);
   savePng(dir + "/11_logout_dialog.png");
 
-  std::printf("saved 11 screens to %s\n", dir.c_str());
+  std::printf("saved 12 screens to %s\n", dir.c_str());
   for (const std::string& e : Sim::events) std::printf("  cloud: %s\n", e.c_str());
   return 0;
 }

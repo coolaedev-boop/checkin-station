@@ -9,6 +9,7 @@ extern lv_image_dsc_t img_tabs_check_in;   /* 450x200 rgb565, Figma 1025:224 */
 extern lv_image_dsc_t img_tabs_check_out;   /* 450x200 rgb565, Figma 1035:758 */
 extern lv_image_dsc_t img_tabs_none;   /* 450x200 rgb565, Figma 1037:89 */
 extern lv_image_dsc_t img_bg_signin;   /* 1280x720 rgb565, Figma 1025:112 */
+extern lv_image_dsc_t img_bg_loading;   /* 1280x632 rgb565, Figma 1017:3 */
 extern lv_image_dsc_t img_logo_group;   /* 212x167 rgb565a8, Figma 1035:659 */
 extern lv_image_dsc_t img_loading_text;   /* 434x120 a8, Figma 1025:36 */
 extern lv_image_dsc_t img_ic_bluetooth;   /* 20x29 a8, Figma 1025:243 */

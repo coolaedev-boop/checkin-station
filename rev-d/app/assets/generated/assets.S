@@ -27,6 +27,10 @@ BESS_SYM(bess_asset_tabs_none):
     .p2align 6
 BESS_SYM(bess_asset_bg_signin):
     .incbin "bg_signin.bin"
+    .globl BESS_SYM(bess_asset_bg_loading)
+    .p2align 6
+BESS_SYM(bess_asset_bg_loading):
+    .incbin "bg_loading.bin"
     .globl BESS_SYM(bess_asset_logo_group)
     .p2align 6
 BESS_SYM(bess_asset_logo_group):

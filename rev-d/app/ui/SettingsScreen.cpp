@@ -1,5 +1,6 @@
-// Settings (Figma "Settings — Overview"): scanner, Wi-Fi and Sheets rows, each with its
-// button, and the telemetry panel. Refreshed once a second while showing.
+// Settings (Figma "Settings — Overview"): scanner, Wi-Fi, Sheets and Low Power Mode rows,
+// each with its button, and the telemetry panel (battery first). Refreshed once a second
+// while showing. The design had three 92 px rows; four 80 px rows fit the same card.
 #include "Cloud.h"
 #include "Config.h"
 #include "Device.h"
@@ -19,8 +20,12 @@ struct Row {
   lv_obj_t* title;
   lv_obj_t* sub;
 };
-Row       g_rows[3];
-lv_obj_t* g_metric[4] = {};
+Row       g_rows[4];
+lv_obj_t* g_lowPowerOn  = nullptr;          // "Turn On" (outline) and "Turn Off" (red) share a spot
+lv_obj_t* g_lowPowerOff = nullptr;
+
+enum Metric { BATTERY, STATUS, HEALTH, TIME_LEFT, LIFETIME, RAM, PSRAM, UPTIME, TEMP, METRICS };
+lv_obj_t* g_metric[METRICS] = {};
 
 void onBluetooth(lv_event_t*) { Nav::go(ScreenId::Bluetooth); }
 void onWifi(lv_event_t*) { Nav::go(ScreenId::Wifi); }
@@ -28,15 +33,31 @@ void onSync(lv_event_t*) {
   Cloud::requestSync();
   Chrome::toast("Syncing with the Sheet");
 }
+void onLowPower(lv_event_t* e) {
+  Power::setLowPower(lv_event_get_user_data(e) != nullptr);
+  tick();
+}
 
-Row row(lv_obj_t* scr, int i, Btn kind, const char* label, lv_event_cb_t cb) {
-  // Figma rows: 692x92 r18 at card (28, 84 + 104 i); button 252x48 at +418,+22
-  lv_obj_t* r = rect(scr, X + 28, Y + 84 + 104 * i, 692, 92, ROW, 18);
+lv_obj_t* g_rowBox[4] = {};
+
+Row row(lv_obj_t* scr, int i, Btn kind, const char* label, lv_event_cb_t cb, void* user = nullptr) {
+  // Figma rows were 692x92 r18 at card (28, 84 + 104 i), button 252x48 at +418,+22.
+  // Four rows: 80 tall every 88 px from 72, button centred the same way.
+  lv_obj_t* r = rect(scr, X + 28, Y + 72 + 88 * i, 692, 80, ROW, 18);
+  g_rowBox[i] = r;
   Row out;
-  out.title = text(r, "", F_MED_24, INK, 22, 13, 380);
-  out.sub   = text(r, "", F_REG_16, MUTED, 22, 48, 380, LV_LABEL_LONG_MODE_CLIP);
-  button(r, kind, label, 418, 22, 252, 48, F_REG_22, cb);
+  out.title = text(r, "", F_MED_24, INK, 22, 9, 380);
+  out.sub   = text(r, "", F_REG_16, MUTED, 22, 44, 380, LV_LABEL_LONG_MODE_CLIP);
+  if (label) button(r, kind, label, 418, 16, 252, 48, F_REG_22, cb, user);
   return out;
+}
+
+lv_obj_t* metric(lv_obj_t* panel, int i, const char* label) {   // label left, value right, one line each
+  const int32_t y = 58 + 32 * i;
+  text(panel, label, F_REG_18, MUTED, 24, y);
+  lv_obj_t* v = text(panel, "", F_MED_18, INK, 24, y, 312, LV_LABEL_LONG_MODE_CLIP);
+  lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+  return v;
 }
 }  // namespace
 
@@ -45,15 +66,17 @@ void build(lv_obj_t* scr) {
   g_rows[0] = row(scr, 0, Btn::Outline, "Bluetooth Options", onBluetooth);
   g_rows[1] = row(scr, 1, Btn::Outline, "WiFi Options", onWifi);
   g_rows[2] = row(scr, 2, Btn::Primary, "Force Sync", onSync);
+  g_rows[3] = row(scr, 3, Btn::Outline, nullptr, nullptr);
+  g_lowPowerOn  = button(g_rowBox[3], Btn::Outline, "Turn On", 418, 16, 252, 48, F_REG_22, onLowPower, g_rowBox[3]);
+  g_lowPowerOff = button(g_rowBox[3], Btn::Primary, "Turn Off", 418, 16, 252, 48, F_REG_22, onLowPower, nullptr);
 
-  lv_obj_t* t = rect(scr, X + 748, Y + 28, 360, 376, ROW_SOFT, 20);   // "Telemetry"
-  text(t, "Telemetry:", F_MED_26, INK, 24, 18);
-  const char* labels[4] = {"RAM", "PSRAM", "Uptime", "CPU Temp (F)"};
-  for (int i = 0; i < 4; ++i) {
-    text(t, labels[i], F_REG_18, MUTED, 24, 68 + 74 * i);
-    g_metric[i] = text(t, "", F_MED_18, INK, 24, 94 + 74 * i, 312);
-  }
-  text(t, BESS_VERSION, F_REG_13, MUTED, 24, 346);
+  // "Telemetry" panel (Figma: 360x376 at card 748,28), a little taller for the battery rows
+  lv_obj_t* t = rect(scr, X + 748, Y + 20, 360, 392, ROW_SOFT, 20);
+  text(t, "Telemetry:", F_MED_26, INK, 24, 14);
+  const char* labels[METRICS] = {"Battery", "Status", "Health", "Time left", "Lifetime",
+                                 "RAM", "PSRAM", "Uptime", "CPU Temp"};
+  for (int i = 0; i < METRICS; ++i) g_metric[i] = metric(t, i, labels[i]);
+  text(t, BESS_VERSION, F_REG_13, MUTED, 24, 360);
 }
 
 void tick() {
@@ -91,15 +114,39 @@ void tick() {
            c.photosWaiting ? ("   Photos: " + std::to_string(c.photosWaiting)).c_str() : "");
   setTextIfChanged(g_rows[2].sub, buf);
 
+  // Low Power Mode
+  const bool lowPower = Power::lowPower();
+  setTextIfChanged(g_rows[3].title, lowPower ? "Low Power Mode: On" : "Low Power Mode: Off");
+  if (!lowPower) snprintf(buf, sizeof(buf), "Turns on by itself at %d%% battery", LOW_POWER_AUTO_PERCENT);
+  else if (Power::lowPowerAutomatic()) snprintf(buf, sizeof(buf), "On: battery low. Off again at %d%%", LOW_POWER_AUTO_OFF_PERCENT);
+  else snprintf(buf, sizeof(buf), "Dimmer screen, Wi-Fi naps, syncs every %lu min",
+                (unsigned long)(LOW_POWER_SYNC_MS / 60000));
+  setTextIfChanged(g_rows[3].sub, buf);
+  setVisible(g_lowPowerOn, !lowPower);
+  setVisible(g_lowPowerOff, lowPower);
+
+  // Telemetry: battery first
+  const BatteryStatus b = Power::battery();
+  const bool known = b.percent >= 0;
+  if (known) snprintf(buf, sizeof(buf), "%d%%   %.2f V", b.percent, b.volts);
+  else snprintf(buf, sizeof(buf), b.state == ChargeState::NoBattery ? "None" : "Measuring");
+  setTextIfChanged(g_metric[BATTERY], buf);
+  setTextIfChanged(g_metric[STATUS], Power::stateText(b.state));
+  snprintf(buf, sizeof(buf), "%d%%   %.1f cycles", b.healthPercent, b.cycles);
+  setTextIfChanged(g_metric[HEALTH], buf);
+  if (b.minutesLeft != UINT32_MAX) snprintf(buf, sizeof(buf), "about %s", formatDuration(b.minutesLeft * 60).c_str());
+  else snprintf(buf, sizeof(buf), "%s", b.state == ChargeState::Charging ? "Charging" : "-");
+  setTextIfChanged(g_metric[TIME_LEFT], buf);
+  snprintf(buf, sizeof(buf), "%lu h on battery", (unsigned long)b.hoursOnBattery);
+  setTextIfChanged(g_metric[LIFETIME], buf);
+
   const SystemMetrics m = Telemetry::read();
-  snprintf(buf, sizeof(buf), "%lu KB free (low %lu) / %lu KB", (unsigned long)(m.heapFree / 1024),
-           (unsigned long)(m.heapMin / 1024), (unsigned long)(m.heapTotal / 1024));
-  setTextIfChanged(g_metric[0], buf);
-  snprintf(buf, sizeof(buf), "%lu KB free / %lu MB", (unsigned long)(m.psramFree / 1024),
-           (unsigned long)(m.psramTotal / 1048576));
-  setTextIfChanged(g_metric[1], buf);
-  setTextIfChanged(g_metric[2], formatDuration(m.uptimeSec).c_str());
-  snprintf(buf, sizeof(buf), "%.1fF", m.chipTempC * 9.0f / 5.0f + 32.0f);
-  setTextIfChanged(g_metric[3], buf);
+  snprintf(buf, sizeof(buf), "%lu KB free / %lu KB", (unsigned long)(m.heapFree / 1024), (unsigned long)(m.heapTotal / 1024));
+  setTextIfChanged(g_metric[RAM], buf);
+  snprintf(buf, sizeof(buf), "%.1f MB free / %lu MB", m.psramFree / 1048576.0, (unsigned long)(m.psramTotal / 1048576));
+  setTextIfChanged(g_metric[PSRAM], buf);
+  setTextIfChanged(g_metric[UPTIME], formatDuration(m.uptimeSec).c_str());
+  snprintf(buf, sizeof(buf), "%.1f F", m.chipTempC * 9.0f / 5.0f + 32.0f);
+  setTextIfChanged(g_metric[TEMP], buf);
 }
 }  // namespace SettingsScreen

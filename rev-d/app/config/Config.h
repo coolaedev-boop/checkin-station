@@ -30,5 +30,23 @@ constexpr uint32_t LOADING_MIN_MS        = 1200;           // the loading screen
 constexpr uint32_t PHOTOS_PER_SYNC       = 8;              // photo downloads per pass, so events never wait long
 
 // ---- Battery (BAT_ADC on GPIO20 through the board's divider; see docs/hardware.md) ---
-// Calibrate BATTERY_DIVIDER against a meter: it's (battery volts) / (volts at the pin).
-constexpr float BATTERY_DIVIDER = 2.0f;
+// The schematic's divider is R12 200K over R15 100K (both 1%): the pin sees a third of the
+// cell. BATTERY_DIVIDER is (battery volts) / (volts at the pin); fine-tune against a meter.
+constexpr float    BATTERY_DIVIDER          = 3.0f;
+constexpr uint32_t BATTERY_MAH              = 2500;   // the pack's rated capacity
+constexpr uint32_t BATTERY_RATED_CYCLES     = 500;    // cycles to 80% capacity (typical LiPo rating)
+constexpr uint32_t BATTERY_DRAW_MW          = 2000;   // first guess at the draw, until time left is learned
+constexpr uint32_t LOW_POWER_DRAW_MW        = 900;
+constexpr float    BATTERY_IR_OHMS          = 0.15f;  // pack + wiring resistance: reading under load is this x current low
+constexpr int      LOW_BATTERY_PERCENT      = 10;     // warn on screen at and below this
+
+// ---- Low Power Mode ------------------------------------------------------------------
+constexpr int      LOW_POWER_AUTO_PERCENT     = 20;   // turns on by itself at this charge, on battery
+constexpr int      LOW_POWER_AUTO_OFF_PERCENT = 80;   // ...and off once charging gets back here
+constexpr int      LOW_POWER_BACKLIGHT        = 45;   // percent, while in use
+constexpr int      LOW_POWER_DIM_PERCENT      = 10;
+constexpr uint32_t LOW_POWER_DIM_MS           = 15 * 1000;
+constexpr uint32_t LOW_POWER_SCREEN_OFF_MS    = 45 * 1000;    // backlight off; a tap or scan wakes it
+constexpr uint32_t LOW_POWER_FRAME_MS         = 33;           // 30 fps instead of 60
+constexpr uint32_t LOW_POWER_SYNC_MS          = 15 * 60 * 1000;
+constexpr uint32_t LOW_POWER_METRICS_MS       = 10 * 60 * 1000;

@@ -301,8 +301,16 @@ void pushMetrics() {
   cJSON_AddNumberToObject(d, "rssi", m.wifiRssi);
   cJSON_AddNumberToObject(d, "cpu_mhz", m.cpuMhz);
   cJSON_AddStringToObject(d, "reset_reason", m.resetReason);
-  cJSON_AddNumberToObject(d, "battery", Power::batteryPercent());
-  cJSON_AddStringToObject(d, "fw", BESS_VERSION);
+  const BatteryStatus b = Power::battery();
+  cJSON_AddNumberToObject(d, "battery", b.percent);
+  cJSON_AddNumberToObject(d, "battery_v", roundf(b.volts * 1000) / 1000);
+  cJSON_AddStringToObject(d, "battery_state", Power::stateText(b.state));
+  cJSON_AddNumberToObject(d, "battery_health", b.healthPercent);
+  cJSON_AddNumberToObject(d, "battery_cycles", roundf(b.cycles * 100) / 100);
+  if (b.minutesLeft != UINT32_MAX) cJSON_AddNumberToObject(d, "battery_min_left", b.minutesLeft);
+  cJSON_AddNumberToObject(d, "battery_hours", b.hoursOnBattery);
+  cJSON_AddBoolToObject(d, "low_power", Power::lowPower());
+  cJSON_AddStringToObject(d, "fw_version", BESS_VERSION);
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     cJSON_AddNumberToObject(d, "pending", double(g_pending.size()));
@@ -327,6 +335,7 @@ void netTask(void*) {
       timeStarted = true;
     }
     const uint32_t now = Platform::millis();
+    const bool     lowPower = Power::lowPower();
 
     // 1) Upload queued events/projects, oldest first, one per pass
     const bool uploadDue = elapsed(now, uploadFrom, uploadWait);
@@ -343,19 +352,23 @@ void netTask(void*) {
         uploadWait = isSetupProblem(reply.link) ? CONFIG_ERROR_RETRY_MS : UPLOAD_RETRY_MS;
       }
     }
-    // 2) Sync only with an empty queue, so Sheets already has our latest events; then photos
-    else if (!hasPending && (g_syncRequested.exchange(false) || elapsed(now, syncFrom, syncWait))) {
+    // 2) Sync only with an empty queue, so Sheets already has our latest events; then photos.
+    //    Low Power Mode: every 15 minutes, a couple of photos at a time and no catching up.
+    //    Events still upload straight away (step 1): they're the data that matters.
+    else if (!hasPending && (g_syncRequested.exchange(false) ||
+                             elapsed(now, syncFrom, lowPower && syncWait == SYNC_INTERVAL_MS ? LOW_POWER_SYNC_MS : syncWait))) {
       const SyncResult result = pullSnapshot();
       syncFrom = Platform::millis();
       if (result != SyncResult::Failed) syncWait = SYNC_INTERVAL_MS;
       else syncWait = isSetupProblem(Cloud::status().link) ? CONFIG_ERROR_RETRY_MS : SYNC_FAIL_RETRY_MS;
-      if (result == SyncResult::Applied && syncPhotos(PHOTOS_PER_SYNC) > 0) {
+      if (result == SyncResult::Applied && syncPhotos(lowPower ? 2 : PHOTOS_PER_SYNC) > 0 && !lowPower) {
         syncWait = 5000;                         // more photos to fetch: come back soon
       }
     }
 
     // 3) Telemetry (rarer while events wait: each POST is a whole TLS handshake)
-    const uint32_t metricsDue = hasPending ? std::max(metricsWait, METRICS_BUSY_INTERVAL_MS) : metricsWait;
+    uint32_t metricsDue = hasPending ? std::max(metricsWait, METRICS_BUSY_INTERVAL_MS) : metricsWait;
+    if (lowPower) metricsDue = std::max(metricsDue, LOW_POWER_METRICS_MS);
     if (elapsed(Platform::millis(), metricsFrom, metricsDue)) {
       metricsFrom = Platform::millis();
       metricsWait = METRICS_INTERVAL_MS;

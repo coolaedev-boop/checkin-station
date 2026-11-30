@@ -1,0 +1,195 @@
+#include "Battery.h"
+#include "Config.h"
+#include <math.h>
+
+namespace {
+constexpr float    NO_BATTERY_V    = 2.5f;     // below this nothing is on the socket
+constexpr float    CHARGE_OFFSET_V = 0.10f;    // a charging cell reads this much above its resting voltage
+constexpr float    FULL_V          = 4.15f;
+constexpr float    JUMP_V          = 0.060f;   // plug in / unplug: this much within 30 s
+constexpr float    CLIMB_5MIN_V    = 0.030f;   // a slow charge: this much over 5 minutes...
+constexpr float    CLIMB_2MIN_V    = 0.008f;   // ...and still rising over the last 2
+constexpr float    FALL_5MIN_V     = -0.020f;
+constexpr float    FALL_2MIN_V     = -0.005f;
+constexpr float    FLAT_2MIN_V     = 0.004f;
+constexpr uint32_t SETTLE_MS       = 120000;   // Unknown until this long after the battery is seen
+constexpr uint32_t SAVE_EVERY_MS   = 10 * 60 * 1000;
+
+float approach(float current, float target, uint32_t dtMs, float tauMs) {
+  const float a = dtMs >= tauMs ? 1.f : float(dtMs) / tauMs;
+  return current + (target - current) * a;
+}
+}  // namespace
+
+int BatteryEstimator::percentFor(float v) {   // resting LiPo voltage -> charge, 3.0 V empty, 4.2 V full
+  static const float V[] = {3.00f, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
+  static const int   P[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+  if (v <= V[0]) return 0;
+  for (int i = 1; i < 12; ++i)
+    if (v < V[i]) return P[i - 1] + int((v - V[i - 1]) / (V[i] - V[i - 1]) * float(P[i] - P[i - 1]));
+  return 100;
+}
+
+float BatteryEstimator::defaultMinPerPercent(bool lowPower) {   // until the real rate is learned
+  const float wh = BATTERY_MAH * 3.7f / 1000.f;
+  const float w  = (lowPower ? LOW_POWER_DRAW_MW : BATTERY_DRAW_MW) / 1000.f;
+  return wh / w * 60.f / 100.f;
+}
+
+float BatteryEstimator::loadSagVolts(bool lowPower) {
+  const float amps = (lowPower ? LOW_POWER_DRAW_MW : BATTERY_DRAW_MW) / 1000.f / 3.8f;
+  return amps * BATTERY_IR_OHMS;
+}
+
+float BatteryEstimator::delta(int back) const {
+  if (back >= histCount_) return NAN;
+  const int now = (histHead_ - 1 + HISTORY) % HISTORY;
+  const int then = (histHead_ - 1 - back + 2 * HISTORY) % HISTORY;
+  return hist_[now] - hist_[then];
+}
+
+void BatteryEstimator::setState(ChargeState s) {
+  if (s == state_) return;
+  state_ = s;
+  slow_  = fast_;                               // the charger's push on the voltage comes and goes at once
+  shown_ = -1;                                  // the percent starts over from the voltage
+  anchorPct_ = -1;
+}
+
+bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
+  if (v < 0) return false;                      // ADC failed this time
+  const uint32_t dt = lastMs_ ? nowMs - lastMs_ : 0;
+  lastMs_ = nowMs;
+
+  if (v < NO_BATTERY_V) {
+    state_ = ChargeState::NoBattery;
+    fast_ = slow_ = 0;
+    shown_ = -1;
+    histCount_ = histHead_ = 0;
+    anchorPct_ = -1;
+    return false;
+  }
+  if (fast_ == 0) {                             // first sample of this battery
+    fast_ = slow_ = v;
+    state_ = ChargeState::Unknown;
+    startMs_ = histMs_ = nowMs;
+    histCount_ = histHead_ = 0;
+  } else {
+    fast_ = approach(fast_, v, dt, 8000.f);
+    slow_ = approach(slow_, v, dt, 60000.f);
+  }
+  if (histCount_ == 0 || nowMs - histMs_ >= 10000) {
+    histMs_ = nowMs;
+    hist_[histHead_] = fast_;
+    histHead_ = (histHead_ + 1) % HISTORY;
+    if (histCount_ < HISTORY) ++histCount_;
+  }
+
+  // ---- Charging or not, from the voltage trend ----------------------------------------
+  const float d30 = delta(3), d2 = delta(12), d5 = delta(30);
+  const bool  jumpUp = d30 >= JUMP_V, jumpDown = d30 <= -JUMP_V;
+  const bool  climbing = d5 >= CLIMB_5MIN_V && d2 >= CLIMB_2MIN_V;
+  const bool  falling = d5 <= FALL_5MIN_V && d2 <= FALL_2MIN_V;
+  switch (state_) {
+    case ChargeState::Unknown:
+      if (jumpUp || climbing) setState(ChargeState::Charging);
+      else if (nowMs - startMs_ >= SETTLE_MS)
+        setState(fast_ >= FULL_V && fabsf(d2) <= FLAT_2MIN_V ? ChargeState::Full : ChargeState::Discharging);
+      break;
+    case ChargeState::Discharging:
+      if (jumpUp || climbing) setState(ChargeState::Charging);
+      break;
+    case ChargeState::Charging:
+      if (jumpDown || falling) setState(ChargeState::Discharging);
+      else if (fast_ >= FULL_V && fabsf(d2) <= FLAT_2MIN_V) setState(ChargeState::Full);
+      break;
+    case ChargeState::Full:
+      if (jumpDown || (fast_ < FULL_V - 0.1f && falling)) setState(ChargeState::Discharging);
+      else if (d2 >= CLIMB_2MIN_V && fast_ < FULL_V) setState(ChargeState::Charging);
+      break;
+    case ChargeState::NoBattery: break;
+  }
+
+  // ---- Percent: only moves one way at a time --------------------------------------------
+  const int before = shown_;
+  if (state_ == ChargeState::Full) {
+    shown_ = 100;
+  } else {
+    // The curve is for a resting cell: a charging cell reads high, a loaded one reads low
+    // (the draw through the pack's internal resistance, ~70 mV in normal use).
+    const float rest = state_ == ChargeState::Charging ? slow_ - CHARGE_OFFSET_V : slow_ + loadSagVolts(lowPower);
+    const int raw = percentFor(rest);
+    if (shown_ < 0 || state_ == ChargeState::Unknown) shown_ = raw;
+    else if (state_ == ChargeState::Discharging) shown_ = raw < shown_ ? raw : shown_;
+    else if (state_ == ChargeState::Charging) shown_ = raw > shown_ ? raw : shown_;
+  }
+
+  // ---- Wear, lifetime and drain rate (on battery only) ------------------------------------
+  bool save = false;
+  if (state_ == ChargeState::Discharging) {
+    if (before >= 0 && shown_ < before) {
+      mem_.drainedPercent += float(before - shown_);
+      save = true;
+    }
+    unsavedMs_ += dt;                           // lifetime, in whole seconds
+    if (unsavedMs_ >= 1000) {
+      const uint32_t s = unsavedMs_ / 1000;
+      mem_.secondsOnBattery += s;
+      unsavedMs_ -= s * 1000;
+    }
+    if (anchorPct_ < 0 || anchorLow_ != lowPower || shown_ > anchorPct_) {
+      anchorMs_ = nowMs;
+      anchorPct_ = shown_;
+      anchorLow_ = lowPower;
+    } else if (anchorPct_ - shown_ >= 2) {      // two points gone: how long did that take?
+      float mpp = float(nowMs - anchorMs_) / 60000.f / float(anchorPct_ - shown_);
+      mpp = mpp < 0.3f ? 0.3f : mpp > 60.f ? 60.f : mpp;
+      float& learned = mem_.minPerPercent[lowPower ? 1 : 0];
+      learned = learned > 0 ? learned * 0.6f + mpp * 0.4f : mpp;
+      anchorMs_ = nowMs;
+      anchorPct_ = shown_;
+      save = true;
+    }
+  } else {
+    anchorPct_ = -1;
+  }
+  if (mem_.secondsOnBattery - savedSec_ >= SAVE_EVERY_MS / 1000) save = true;
+  if (save) savedSec_ = mem_.secondsOnBattery;
+  return save;
+}
+
+BatteryStatus BatteryEstimator::status(bool lowPower) const {
+  BatteryStatus s{};
+  s.state          = state_;
+  s.percent        = shown_;
+  s.volts          = state_ == ChargeState::NoBattery ? 0.f : slow_;
+  s.cycles         = mem_.drainedPercent / 100.f;
+  const float health = 100.f - 20.f * s.cycles / float(BATTERY_RATED_CYCLES);
+  s.healthPercent  = health < 0 ? 0 : health > 100 ? 100 : int(lroundf(health));
+  s.hoursOnBattery = mem_.secondsOnBattery / 3600;
+  s.minutesLeft    = UINT32_MAX;
+  if ((state_ == ChargeState::Discharging || state_ == ChargeState::Unknown) && shown_ >= 0) {
+    const float learned = mem_.minPerPercent[lowPower ? 1 : 0];
+    s.minutesLeft = uint32_t(float(shown_) * (learned > 0 ? learned : defaultMinPerPercent(lowPower)));
+  }
+  return s;
+}
+
+int BatteryEstimator::autoLowPower(bool on, bool automatic) {
+  if (shown_ < 0) return 0;
+  if (state_ == ChargeState::Discharging) {
+    if (shown_ > LOW_POWER_AUTO_PERCENT + 5) autoArmed_ = true;
+    if (!on && autoArmed_ && shown_ <= LOW_POWER_AUTO_PERCENT) {
+      autoArmed_ = false;                        // once per discharge
+      return +1;
+    }
+  } else if (state_ == ChargeState::Charging || state_ == ChargeState::Full) {
+    autoArmed_ = true;
+    if (on && automatic && shown_ >= LOW_POWER_AUTO_OFF_PERCENT) return -1;
+  }
+  return 0;
+}
+
+void BatteryEstimator::userSetLowPower(bool on) {
+  if (!on) autoArmed_ = false;                   // turned off while low: stay off until it recovers
+}

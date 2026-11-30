@@ -36,6 +36,13 @@ lv_image_dsc_t img_bg_signin = {
     .data = bess_asset_bg_signin,
 };
 
+extern const uint8_t bess_asset_bg_loading[];
+lv_image_dsc_t img_bg_loading = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .flags = 0, .w = 1280, .h = 632, .stride = 2560},
+    .data_size = 1617920,
+    .data = bess_asset_bg_loading,
+};
+
 extern const uint8_t bess_asset_logo_group[];
 lv_image_dsc_t img_logo_group = {
     .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565A8, .flags = 0, .w = 212, .h = 167, .stride = 424},
