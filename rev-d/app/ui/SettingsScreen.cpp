@@ -26,7 +26,7 @@ Row       g_rows[ROWS];
 lv_obj_t* g_lowPowerOn  = nullptr;          // "Turn On" (outline) and "Turn Off" (red) share a spot
 lv_obj_t* g_lowPowerOff = nullptr;
 
-enum Metric { BATTERY, STATUS, HEALTH, TIME_LEFT, LIFETIME, RAM, PSRAM, UPTIME, TEMP, METRICS };
+enum Metric { BATTERY, STATUS, HEALTH, TIME_LEFT, LIFETIME, RAM, PSRAM, UPTIME, TEMP, PARTS, METRICS };
 lv_obj_t* g_metric[METRICS] = {};
 
 void onBluetooth(lv_event_t*) { Nav::go(ScreenId::Bluetooth); }
@@ -40,7 +40,8 @@ void onLowPower(lv_event_t* e) {
   tick();
 }
 void onScreen(lv_event_t*) {                 // Auto -> Landscape -> Portrait -> flipped ones -> Auto
-  const int next = (int(Rotation::mode()) + 1) % int(RotationMode::Count);
+  int next = (int(Rotation::mode()) + 1) % int(RotationMode::Count);
+  if (next == int(RotationMode::Auto) && !Motion::present()) next = int(RotationMode::Landscape);   // nothing to follow
   Rotation::setMode(RotationMode(next));     // Ui turns the screen on its next pass
   tick();
 }
@@ -68,7 +69,7 @@ Row row(lv_obj_t* scr, int i, Btn kind, const char* label, lv_event_cb_t cb, voi
 int32_t g_valueW = 312;
 
 lv_obj_t* metric(lv_obj_t* panel, int i, const char* label) {   // label left, value right, one line each
-  const int32_t y = 58 + 32 * i;
+  const int32_t y = 56 + 31 * i;
   text(panel, label, F_REG_18, MUTED, 24, y);
   lv_obj_t* v = text(panel, "", F_MED_18, INK, 24, y, g_valueW, LV_LABEL_LONG_MODE_CLIP);
   lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
@@ -95,9 +96,9 @@ void build(lv_obj_t* scr) {
   g_valueW = P ? 568 : 312;
   text(t, "Telemetry:", F_MED_26, INK, 24, 14);
   const char* labels[METRICS] = {"Battery", "Status", "Health", "Time left", "Lifetime",
-                                 "RAM", "PSRAM", "Uptime", "CPU Temp"};
+                                 "RAM", "PSRAM", "Uptime", "CPU Temp", "Add-ons"};
   for (int i = 0; i < METRICS; ++i) g_metric[i] = metric(t, i, labels[i]);
-  text(t, BESS_VERSION, F_REG_13, MUTED, 24, 360);
+  text(t, BESS_VERSION, F_REG_13, MUTED, 24, 372);
 }
 
 void tick() {
@@ -151,7 +152,7 @@ void tick() {
   setTextIfChanged(g_rows[4].title, buf);
   setTextIfChanged(g_rows[4].sub, rm != RotationMode::Auto ? "Stays this way"
                                   : Rotation::sensorPresent() ? "Turns with the device"
-                                                              : "No motion sensor yet: stays put");
+                                                              : "No motion sensor: stays put");
 
   // Telemetry: battery first
   const BatteryStatus b = Power::battery();
@@ -176,5 +177,10 @@ void tick() {
   setTextIfChanged(g_metric[UPTIME], formatDuration(m.uptimeSec).c_str());
   snprintf(buf, sizeof(buf), "%.1f F", m.chipTempC * 9.0f / 5.0f + 32.0f);
   setTextIfChanged(g_metric[TEMP], buf);
+  // Optional parts: what was found at boot (everything works without them)
+  if (!Haptics::present() && !Motion::present()) snprintf(buf, sizeof(buf), "none fitted");
+  else snprintf(buf, sizeof(buf), "%s%s%s", Haptics::present() ? "vibration" : "",
+                Haptics::present() && Motion::present() ? ", " : "", Motion::present() ? Motion::chip() : "");
+  setTextIfChanged(g_metric[PARTS], buf);
 }
 }  // namespace SettingsScreen

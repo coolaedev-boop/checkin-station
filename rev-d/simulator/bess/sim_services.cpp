@@ -70,7 +70,7 @@ bool        Motion::present() { return false; }
 const char* Motion::chip() { return "none"; }
 
 void Haptics::begin() {}
-bool Haptics::present() { return true; }
+bool Haptics::present() { return false; }   // like the board today: no vibration motor, no motion sensor
 void Haptics::play(Effect e) { ++Sim::haptics[static_cast<int>(e)]; }
 
 // ---- Cloud: records what would be uploaded --------------------------------------------

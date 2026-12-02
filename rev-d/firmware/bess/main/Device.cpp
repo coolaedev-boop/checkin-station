@@ -218,6 +218,10 @@ void hapticTask(void*) {
 }  // namespace
 
 void Haptics::begin() {
+  if (!USE_HAPTICS) {
+    ESP_LOGI(HTAG, "haptics turned off in Config.h");
+    return;
+  }
   if (bsp_i2c_init() != ESP_OK) return;
   i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
   if (!bus || i2c_master_probe(bus, ADDR, 50) != ESP_OK) {
@@ -369,6 +373,10 @@ void motionTask(void*) {
 }  // namespace
 
 void Motion::begin() {
+  if (!USE_MOTION_SENSOR) {
+    ESP_LOGI(MTAG, "motion sensor turned off in Config.h: Settings picks the orientation");
+    return;
+  }
   if (bsp_i2c_init() != ESP_OK) return;
   i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
   if (!bus || !identify(bus)) {

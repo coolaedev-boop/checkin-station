@@ -40,6 +40,13 @@ constexpr uint32_t LOW_POWER_DRAW_MW        = 900;
 constexpr float    BATTERY_IR_OHMS          = 0.15f;  // pack + wiring resistance: reading under load is this x current low
 constexpr int      LOW_BATTERY_PERCENT      = 10;     // warn on screen at and below this
 
+// ---- Optional parts ---------------------------------------------------------------------
+// Everything works without the vibration motor (DRV2605L + LRA) and the motion sensor: each
+// is looked for once at boot and quietly skipped if it isn't there. Set false to not even
+// look (for a build that will never have one).
+constexpr bool USE_HAPTICS       = true;
+constexpr bool USE_MOTION_SENSOR = true;
+
 // ---- Motion sensor (auto-rotate) -------------------------------------------------------
 // How the sensor is mounted: which of its axes points along the panel's +x, +y and +z.
 // Panel axes: hold the bare panel in its native portrait position (glass toward you):

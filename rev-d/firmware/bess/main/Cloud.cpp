@@ -4,6 +4,7 @@
 #include "Cloud.h"
 #include "Config.h"
 #include "Device.h"
+#include "Rotation.h"
 #include "Inventory.h"
 #include "Network.h"
 #include "Photos.h"
@@ -310,6 +311,9 @@ void pushMetrics() {
   if (b.minutesLeft != UINT32_MAX) cJSON_AddNumberToObject(d, "battery_min_left", b.minutesLeft);
   cJSON_AddNumberToObject(d, "battery_hours", b.hoursOnBattery);
   cJSON_AddBoolToObject(d, "low_power", Power::lowPower());
+  cJSON_AddBoolToObject(d, "haptics", Haptics::present());
+  cJSON_AddStringToObject(d, "motion", Motion::present() ? Motion::chip() : "none");
+  cJSON_AddStringToObject(d, "orientation", Rotation::name(Rotation::shown()));
   cJSON_AddStringToObject(d, "fw_version", BESS_VERSION);
   {
     std::lock_guard<std::mutex> lock(g_mutex);
