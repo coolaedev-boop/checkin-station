@@ -46,6 +46,14 @@ constexpr int      LOW_BATTERY_PERCENT      = 10;     // warn on screen at and b
 // look (for a build that will never have one).
 constexpr bool USE_HAPTICS       = true;
 constexpr bool USE_MOTION_SENSOR = true;
+constexpr bool USE_CAMERA        = true;   // the OV5647 on the CAMERA (MIPI-CSI) connector
+
+// ---- Camera barcode scanning -------------------------------------------------------------
+// CAMERA_ROTATION: how far (clockwise) the camera's picture must turn to look upright on the
+// bare panel in its native portrait position. Waveshare's example flips it both ways (180).
+// If the preview is sideways or upside down, change this by 90 or 180.
+constexpr int      CAMERA_ROTATION  = 180;
+constexpr uint32_t CAMERA_SCAN_WINDOW_MS = 2000;   // after pressing Scan, keep looking this long
 
 // ---- Motion sensor (auto-rotate) -------------------------------------------------------
 // How the sensor is mounted: which of its axes points along the panel's +x, +y and +z.

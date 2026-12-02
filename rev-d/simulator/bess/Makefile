@@ -12,7 +12,13 @@ ifeq ($(wildcard $(LVGL_DIR)/lvgl.h),)
 $(error Set LVGL_DIR to a checkout of LVGL v9.5.0 (see ../README.md))
 endif
 
-INCLUDES := -DLV_CONF_INCLUDE_SIMPLE -I. -I$(LVGL_DIR) -I$(APP)/core -I$(APP)/services -I$(APP)/ui -I$(APP)/config \
+# ZXing-C++ (barcode reader), built with its own CMake like the firmware's components/zxing.
+# Writers are on here only so camera_test can make QR and Code 128 pictures.
+ZXING_SRC := ../../third_party/zxing-cpp/core
+ZXING_LIB := $(BUILD)/zxing/libZXing.a
+CMAKE ?= $(firstword $(wildcard $(HOME)/.cache/rev-d-idf-tools/tools/cmake/*/CMake.app/Contents/bin/cmake) cmake)
+
+INCLUDES := -I$(ZXING_SRC)/src -I$(BUILD)/zxing -DLV_CONF_INCLUDE_SIMPLE -I. -I$(LVGL_DIR) -I$(APP)/core -I$(APP)/services -I$(APP)/ui -I$(APP)/config \
             -I$(APP)/assets/generated -I$(IDF_JSON)
 CFLAGS   := -O2 -std=c11 $(INCLUDES)
 CXXFLAGS := -O2 -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers $(INCLUDES)
@@ -26,8 +32,17 @@ OBJS := $(patsubst %.c,$(BUILD)/lvgl/%.o,$(LVGL_SRC)) \
         $(patsubst $(APP)/%.c,$(BUILD)/app/%.o,$(APP_C)) \
         $(BUILD)/app/assets.o $(BUILD)/cJSON.o $(BUILD)/sim_services.o $(BUILD)/main.o
 
-$(BUILD)/bess-sim: $(OBJS) $(BUILD)/data/inventory.json
-	$(CXX) $(OBJS) -framework Cocoa -framework ImageIO -framework CoreGraphics -lz -o $@
+$(BUILD)/bess-sim: $(OBJS) $(ZXING_LIB) $(BUILD)/data/inventory.json
+	$(CXX) $(OBJS) $(ZXING_LIB) -framework Cocoa -framework ImageIO -framework CoreGraphics -lz -o $@
+
+$(ZXING_LIB): $(ZXING_SRC)/CMakeLists.txt
+	$(CMAKE) -S $(ZXING_SRC) -B $(BUILD)/zxing -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+	    -DZXING_READERS=ON -DZXING_WRITERS=OLD -DZXING_C_API=OFF -DZXING_ENABLE_1D=ON -DZXING_ENABLE_QRCODE=ON \
+	    -DZXING_ENABLE_AZTEC=OFF -DZXING_ENABLE_DATAMATRIX=OFF -DZXING_ENABLE_MAXICODE=OFF -DZXING_ENABLE_PDF417=OFF > $(BUILD)/zxing.log
+	$(CMAKE) --build $(BUILD)/zxing -j8 >> $(BUILD)/zxing.log
+
+# App objects that include ZXing headers need its generated Version.h first
+$(BUILD)/app/core/CodeReader.o: $(ZXING_LIB)
 
 $(BUILD)/data/inventory.json: fixtures/inventory.json $(wildcard fixtures/items/*)
 	@rm -rf $(BUILD)/data && mkdir -p $(BUILD)/data && cp -R fixtures/. $(BUILD)/data/
@@ -59,9 +74,15 @@ $(BUILD)/main.o: main.mm sim.h lv_conf.h
 	$(CXX) $(CXXFLAGS) -fobjc-arc -MMD -MP -c "$<" -o "$@"
 
 .PHONY: test
-test: $(BUILD)/battery_test $(BUILD)/rotation_test
+test: $(BUILD)/battery_test $(BUILD)/rotation_test $(BUILD)/camera_test
 	$(BUILD)/battery_test
 	$(BUILD)/rotation_test $(BUILD)
+	$(BUILD)/camera_test
+
+$(BUILD)/camera_test: camera_test.cpp Ean13.h $(APP)/core/CodeReader.cpp $(APP)/core/CameraView.cpp $(APP)/core/CameraFeed.cpp $(ZXING_LIB)
+	@mkdir -p "$(@D)"
+	$(CXX) -O1 -std=c++17 -Wall -Wextra -I$(ZXING_SRC)/src -I$(BUILD)/zxing -I$(APP)/core -I$(APP)/services -I$(APP)/config \
+	    camera_test.cpp $(APP)/core/CodeReader.cpp $(APP)/core/CameraView.cpp $(APP)/core/CameraFeed.cpp $(ZXING_LIB) -o $@
 
 $(BUILD)/battery_test: battery_test.cpp $(APP)/core/Battery.cpp $(APP)/core/Battery.h $(APP)/config/Config.h
 	@mkdir -p "$(@D)"

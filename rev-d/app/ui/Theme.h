@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-//  Theme: the AVTF B.E.S.S. v2026.2 look, from design/AVTF BESS OS.fig.
+//  Theme: the AVTF B.E.S.T. v2026.2 look, from design/AVTF BESS OS.fig.
 //  Landscape positions in the screens are the Figma coordinates (1280x720). Portrait
 //  (720x1280) has no Figma frames: its layouts follow the same parts, stacked in one
 //  column, and match the portrait art composed by tools/figma/make_assets.py.

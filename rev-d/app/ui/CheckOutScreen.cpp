@@ -1,5 +1,6 @@
 // Check Out (Figma "Checkout"): the cart. Scans here add to it; tap a row to see its
 // photo; Check Out borrows everything under the signed-on Class + Name + Project.
+#include "Camera.h"
 #include "Device.h"
 #include "Inventory.h"
 #include "Screens.h"
@@ -17,6 +18,7 @@ int32_t rowW() { return portrait() ? 600 : 650; }
 lv_obj_t*   g_list = nullptr;
 lv_obj_t*   g_empty = nullptr;
 lv_obj_t*   g_button = nullptr;
+lv_obj_t*   g_camera = nullptr;               // only with a camera
 PhotoWell   g_photo;
 std::string g_preview;                        // barcode shown in the well
 std::vector<std::string> g_built;             // "barcode|name" per row on screen
@@ -51,6 +53,9 @@ void showPreview() {
   if (!g_preview.empty()) showPhoto(g_photo, g_preview, Inventory::findItem(g_preview, item));
   else                    clearPhoto(g_photo);
   setEnabled(g_button, !cart.empty());
+  const bool cam = Camera::present();          // found at boot, after the screens were built
+  setVisible(g_camera, cam);
+  if (portrait()) lv_obj_set_width(g_button, cam ? 380 : 600);
   setButtonText(g_button, cart.size() > 1 ? ("Check Out (" + std::to_string(cart.size()) + ")").c_str() : "Check Out");
 }
 
@@ -158,6 +163,9 @@ void build(lv_obj_t* scr) {
   g_photo  = P ? photoWell(scr, X + (c.w - PHOTO_WELL_W) / 2, Y + 90) : photoWell(scr, X + 727, Y + 35);
   g_button = P ? button(scr, Btn::Primary, "Check Out", X + 36, Y + 830, 600, 72, F_REG_22, onCheckOut)
                : button(scr, Btn::Primary, "Check Out", X + 47, Y + 341, 330, 64, F_REG_22, onCheckOut);
+  auto cam = [](lv_event_t*) { CameraScreen::open(); };
+  g_camera = P ? button(scr, Btn::Outline, "Camera", X + 436, Y + 830, 200, 72, F_REG_22, cam)
+               : button(scr, Btn::Outline, "Camera", X + 397, Y + 341, 200, 64, F_REG_22, cam);
   rebuild();
 }
 

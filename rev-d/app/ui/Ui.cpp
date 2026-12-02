@@ -193,7 +193,8 @@ void buildApp() {
   SettingsScreen::build(g_screens[static_cast<size_t>(ScreenId::Settings)]);
   BluetoothScreen::build(g_screens[static_cast<size_t>(ScreenId::Bluetooth)]);
   WifiScreen::build(g_screens[static_cast<size_t>(ScreenId::Wifi)]);
-  TextEntry::build(g_main);                       // last: covers everything while open
+  TextEntry::build(g_main);                       // covers everything while open
+  CameraScreen::build(g_main);                    // last: over the keyboard too
 }
 
 // Serial heartbeat while bringing up hardware: which screen is live and how many frames LVGL drew
@@ -249,6 +250,7 @@ void turn(Orientation o) {
   Rotation::setShown(o);
   if (relayout) {
     TextEntry::saveForRebuild();
+    CameraScreen::saveForRebuild();
     const bool confirm = Chrome::confirmOpen();
     Chrome::destroyOverlay();
     lv_obj_delete(g_wakeShield);
@@ -262,6 +264,7 @@ void turn(Orientation o) {
     lv_obj_delete(old);
     Nav::go(g_current);
     TextEntry::restoreAfterRebuild();
+    CameraScreen::restoreAfterRebuild();
     if (confirm) Chrome::reshowConfirm();
     Theme::setVisible(g_wakeShield, g_backlight == 0);
     Chrome::refreshStatus();
@@ -287,6 +290,7 @@ void Nav::go(ScreenId id) {
   if (isSettingsPage(id) && id != ScreenId::Pin && !g_unlocked) id = ScreenId::Pin;
   if (!isSettingsPage(id)) g_unlocked = false;    // PIN again next time
   if (TextEntry::isOpen()) TextEntry::close();
+  if (CameraScreen::isOpen()) CameraScreen::close();   // the camera only runs while you scan with it
   Chrome::hideToast();
   for (size_t i = 0; i < SCREEN_COUNT; ++i) Theme::setVisible(g_screens[i], i == static_cast<size_t>(id));
   g_current = id;

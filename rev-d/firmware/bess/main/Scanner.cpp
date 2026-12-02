@@ -289,14 +289,25 @@ void bleTask(void*) {
 }  // namespace
 
 // ---- Public API --------------------------------------------------------------------
+static void ensureQueue() {                    // the camera may send codes before (or without) Bluetooth
+  static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+  static bool         made = false;
+  taskENTER_CRITICAL(&lock);
+  const bool make = !made;
+  made = true;
+  taskEXIT_CRITICAL(&lock);
+  if (make) g_barcodes = xQueueCreate(16, BARCODE_MAX);
+  while (!g_barcodes) vTaskDelay(1);    // another task is making it
+}
+
 void Scanner::begin() {
-  g_barcodes = xQueueCreate(16, BARCODE_MAX);
+  ensureQueue();
   g_prefs.begin("scanner");
   g_savedAddr = g_prefs.getString("addr");
   g_savedName = g_prefs.getString("name");
   g_savedType = g_prefs.getU8("type");
 
-  NimBLEDevice::init("AVTF BESS");
+  NimBLEDevice::init("AVTF BEST");
   NimBLEDevice::setSecurityAuth(true, false, true);          // bond, no PIN, secure connections
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
@@ -326,6 +337,11 @@ bool Scanner::nextBarcode(std::string& out) {
 
 void Scanner::simulateScan(const std::string& code) {
   if (g_barcodes) emitBarcode(code.c_str());
+}
+
+void Scanner::inject(const std::string& code) {
+  ensureQueue();
+  emitBarcode(code.c_str());
 }
 
 ScannerStatus Scanner::status() {

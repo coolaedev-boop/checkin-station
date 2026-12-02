@@ -50,7 +50,7 @@ const TABS = {
                                           'heap_total', 'psram_free', 'psram_total', 'temp_c', 'rssi', 'cpu_mhz',
                                           'reset_reason', 'pending', 'fw_version', 'ota_state',
                                           'battery', 'battery_v', 'battery_state', 'battery_health', 'battery_cycles',
-                                          'battery_min_left', 'battery_hours', 'low_power', 'haptics', 'motion',
+                                          'battery_min_left', 'battery_hours', 'low_power', 'haptics', 'camera', 'motion',
                                           'orientation'],
               text: ['fw_version'] },
   firmware: { name: 'Firmware', headers: ['Version', 'Size', 'MD5', 'FileId', 'Uploaded', 'By', 'Notes', 'Target', 'RolloutId'],

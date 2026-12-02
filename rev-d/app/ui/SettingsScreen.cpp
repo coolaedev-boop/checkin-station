@@ -2,6 +2,7 @@
 // rows, each with its button, and the telemetry panel (battery first). Refreshed once a
 // second while showing. The design had three 92 px rows; five 66 px rows fit the same card.
 // Portrait: the rows stack at 80 px and the telemetry panel goes under them.
+#include "Camera.h"
 #include "Cloud.h"
 #include "Config.h"
 #include "Device.h"
@@ -178,9 +179,12 @@ void tick() {
   snprintf(buf, sizeof(buf), "%.1f F", m.chipTempC * 9.0f / 5.0f + 32.0f);
   setTextIfChanged(g_metric[TEMP], buf);
   // Optional parts: what was found at boot (everything works without them)
-  if (!Haptics::present() && !Motion::present()) snprintf(buf, sizeof(buf), "none fitted");
-  else snprintf(buf, sizeof(buf), "%s%s%s", Haptics::present() ? "vibration" : "",
-                Haptics::present() && Motion::present() ? ", " : "", Motion::present() ? Motion::chip() : "");
-  setTextIfChanged(g_metric[PARTS], buf);
+  std::string parts;
+  for (const char* p : {Camera::present() ? "camera" : "", Haptics::present() ? "vibration" : "",
+                        Motion::present() ? Motion::chip() : ""})
+    if (*p) parts += (parts.empty() ? "" : ", ") + std::string(p);
+  setTextIfChanged(g_metric[PARTS], parts.empty() ? "none fitted" : parts.c_str());
+  buf[0] = 0;
+
 }
 }  // namespace SettingsScreen

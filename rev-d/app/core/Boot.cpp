@@ -1,6 +1,7 @@
 // Boot sequence, shared by the firmware and the simulator. Runs on a background task
 // while the loading screen animates; Boot::progress() is what that screen shows.
 #include "Boot.h"
+#include "Camera.h"
 #include "Cloud.h"
 #include "Device.h"
 #include "Inventory.h"
@@ -31,6 +32,7 @@ void Boot::run() {
   Power::begin();
   Haptics::begin();
   Motion::begin();                    // auto-rotate, if a sensor is fitted
+  Camera::begin();                    // camera barcode scanning, if a camera is fitted
   g_percent = 10;
   Inventory::begin();                 // cached Sheets data: the screens have something to show
   g_percent = 20;

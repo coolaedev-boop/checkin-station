@@ -53,25 +53,25 @@ lv_image_dsc_t img_loading_text = {
 
 extern const uint8_t bess_asset_bg_app_p[];
 const bess_packed_image_t zimg_bg_app_p = {
-    .w = 720, .h = 1280, .cf = LV_COLOR_FORMAT_RGB565, .stride = 1440, .size = 1843200, .zsize = 30597,
+    .w = 720, .h = 1280, .cf = LV_COLOR_FORMAT_RGB565, .stride = 1440, .size = 1843200, .zsize = 30600,
     .z = bess_asset_bg_app_p,
 };
 
 extern const uint8_t bess_asset_tabs_check_in_p[];
 const bess_packed_image_t zimg_tabs_check_in_p = {
-    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 9018,
+    .w = 352, .h = 156, .cf = LV_COLOR_FORMAT_RGB565, .stride = 704, .size = 109824, .zsize = 6587,
     .z = bess_asset_tabs_check_in_p,
 };
 
 extern const uint8_t bess_asset_tabs_check_out_p[];
 const bess_packed_image_t zimg_tabs_check_out_p = {
-    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 9027,
+    .w = 352, .h = 156, .cf = LV_COLOR_FORMAT_RGB565, .stride = 704, .size = 109824, .zsize = 6586,
     .z = bess_asset_tabs_check_out_p,
 };
 
 extern const uint8_t bess_asset_tabs_none_p[];
 const bess_packed_image_t zimg_tabs_none_p = {
-    .w = 450, .h = 200, .cf = LV_COLOR_FORMAT_RGB565, .stride = 900, .size = 180000, .zsize = 8125,
+    .w = 352, .h = 156, .cf = LV_COLOR_FORMAT_RGB565, .stride = 704, .size = 109824, .zsize = 5817,
     .z = bess_asset_tabs_none_p,
 };
 

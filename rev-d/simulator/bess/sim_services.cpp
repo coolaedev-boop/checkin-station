@@ -1,5 +1,8 @@
 // Simulator stand-ins for the device services: deterministic, no radios, no network.
 // The app code above them (core/ and ui/) is exactly what runs on the P4.
+#include "Camera.h"
+#include "CameraFeed.h"
+#include "CameraView.h"
 #include "Cloud.h"
 #include "Device.h"
 #include "Network.h"
@@ -7,6 +10,9 @@
 #include "Platform.h"
 #include "Scanner.h"
 #include "sim.h"
+#include "Ean13.h"
+#include <algorithm>
+#include <vector>
 #include <deque>
 #include <mutex>
 #include <stdio.h>
@@ -64,6 +70,45 @@ void PowerHw::begin(void (*poll)()) {
 }
 float PowerHw::cellVolts() { return Sim::batteryVolts.load(); }
 void  PowerHw::setBacklight(int percent) { Sim::backlight = percent; }
+
+// ---- Camera: a synthetic picture of a real barcode (Sim::cameraCode), drawn upright and
+// turned the way the real sensor's picture is, then through the real CameraFeed/ZXing path.
+namespace {
+std::atomic<bool> g_camRun{false};
+std::thread       g_camThread;
+}
+void        Camera::begin() {}
+bool        Camera::present() { return true; }
+const char* Camera::sensor() { return "OV5647 (simulated)"; }
+bool        Camera::isOpen() { return g_camRun.load(); }
+bool        Camera::open(int pw, int ph, int rotationCW) {
+  if (g_camRun) return true;
+  if (!CameraFeed::start(pw, ph, rotationCW)) return false;
+  g_camRun = true;
+  g_camThread = std::thread([rotationCW] {
+    constexpr int FW = 800, FH = 640;                       // the OV5647 mode the firmware uses
+    const bool swap = rotationCW == 90 || rotationCW == 270;
+    const int  uw = swap ? FH : FW, uh = swap ? FW : FH;
+    std::vector<uint16_t> upright(size_t(uw) * uh), frame(size_t(FW) * FH);
+    for (uint32_t n = 0; g_camRun; ++n) {
+      const std::string code = Sim::cameraCode;
+      if (code.empty()) std::fill(upright.begin(), upright.end(), uint16_t(0x8410));
+      else Ean13::draw(upright.data(), uw, uh, code.size() == 12 ? "0" + code : code, 4, n);
+      // turn it back the other way: the preview turns it upright again
+      CameraView::preview(upright.data(), uw, uh, uw, (360 - rotationCW) % 360, frame.data(), FW, FH);
+      CameraFeed::onFrame(frame.data(), FW, FH, FW);
+      CameraFeed::decodeOnce();
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+  });
+  return true;
+}
+void Camera::close() {
+  if (!g_camRun) return;
+  g_camRun = false;
+  g_camThread.join();
+  CameraFeed::stop();
+}
 
 void        Motion::begin() {}
 bool        Motion::present() { return false; }
@@ -126,4 +171,5 @@ void Scanner::simulateScan(const std::string& code) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_scans.push_back(code);
 }
+void Scanner::inject(const std::string& code) { simulateScan(code); }
 ScannerStatus Scanner::status() { return {ScannerState::Connected, "NETUM NT-1228BC", "aa:bb:cc:dd:ee:01", true}; }

@@ -21,9 +21,9 @@ extern const bess_packed_image_t zimg_bg_loading;   /* 1280x632 rgb565, zlib, Fi
 extern lv_image_dsc_t img_logo_group;   /* 212x167 rgb565a8, Figma 1035:659 */
 extern lv_image_dsc_t img_loading_text;   /* 434x120 a8, Figma 1025:36 */
 extern const bess_packed_image_t zimg_bg_app_p;   /* 720x1280 rgb565, zlib, Figma portrait */
-extern const bess_packed_image_t zimg_tabs_check_in_p;   /* 450x200 rgb565, zlib, Figma portrait */
-extern const bess_packed_image_t zimg_tabs_check_out_p;   /* 450x200 rgb565, zlib, Figma portrait */
-extern const bess_packed_image_t zimg_tabs_none_p;   /* 450x200 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_tabs_check_in_p;   /* 352x156 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_tabs_check_out_p;   /* 352x156 rgb565, zlib, Figma portrait */
+extern const bess_packed_image_t zimg_tabs_none_p;   /* 352x156 rgb565, zlib, Figma portrait */
 extern const bess_packed_image_t zimg_bg_signin_p;   /* 720x1280 rgb565, zlib, Figma portrait */
 extern const bess_packed_image_t zimg_bg_loading_p;   /* 720x1172 rgb565, zlib, Figma portrait */
 extern lv_image_dsc_t img_ic_bluetooth;   /* 20x29 a8, Figma 1025:243 */

@@ -92,15 +92,21 @@ void build(lv_obj_t* scr) {
   for (int i = 0; i < 4; ++i) g_batteryBars[i] = rect(g_status, 1175 - 1030 + 11 + i * 5, 4 + 17, 3, 7, BLACK, 0);
   g_percent = text(g_status, "", F_REG_24, BLACK, 1214 - 1030, 10, 64, LV_LABEL_LONG_MODE_CLIP);
 
-  // Bottom tabs: a baked strip per state, with tap zones over the three tab shapes
-  g_tabs = image(scr, Backgrounds::get(Bg::TabsNone), 0, 520 + down);
-  g_tabHits[0] = hitZone(scr, 0, 560 + down, 168, 160, onTab, 0);
-  g_tabHits[1] = hitZone(scr, 168, 550 + down, 178, 170, onTab, 1);
-  g_tabHits[2] = hitZone(scr, 346, 575 + down, 100, 145, onTab, 2);
+  // Bottom tabs: a baked strip per state, with tap zones over the three tab shapes. Portrait:
+  // the same tabs at 78% (make_assets.py TABS_SCALE_P), still on the bottom edge.
+  (void)down;
+  const int32_t k = P ? 78 : 100, base = screenH();             // zones from the landscape ones, scaled
+  auto zone = [&](int32_t x, int32_t y, int32_t w, int32_t h, uintptr_t id) {
+    return hitZone(scr, x * k / 100, base - (720 - y) * k / 100, w * k / 100, h * k / 100, onTab, id);
+  };
+  g_tabs = image(scr, Backgrounds::get(Bg::TabsNone), 0, base - 200 * k / 100);
+  g_tabHits[0] = zone(0, 560, 168, 160, 0);
+  g_tabHits[1] = zone(168, 550, 178, 170, 1);
+  g_tabHits[2] = zone(346, 575, 100, 145, 2);
 
-  // Settings gear (circle and gear are baked; Figma "Group 8" at 963,629; portrait 462,1178,
+  // Settings gear (circle and gear are baked; Figma "Group 8" at 963,629; portrait 414,1196,
   // make_assets.py GEAR_P)
-  const int32_t gx = P ? 462 : 963, gy = P ? 1178 : 629;
+  const int32_t gx = P ? 414 : 963, gy = P ? 1196 : 629;
   g_gear = hitZone(scr, gx - 8, gy - 8, 69, 85, onTab, 3);
   g_gearLabel = text(scr, "Settings", F_REG_13, BLACK, gx + 1, gy + 53);
 }

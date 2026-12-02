@@ -1,5 +1,5 @@
 // ============================================================================
-//  AVTF B.E.S.S. v2026.2 on the ESP32-P4 (Waveshare ESP32-P4-WIFI6-Touch-LCD-5).
+//  AVTF B.E.S.T. v2026.2 on the ESP32-P4 (Waveshare ESP32-P4-WIFI6-Touch-LCD-5).
 //
 //  Core 1: LVGL (the BSP's adapter task) runs the whole UI; the panel is rotated to
 //          1280x720 landscape by the PPA, not the CPU.
@@ -76,15 +76,7 @@ void wrapTouch() {
   }
 }
 
-esp_lv_adapter_rotation_t adapterRotation(Orientation o) {
-  switch (o) {
-    case Orientation::Landscape:        return ESP_LV_ADAPTER_ROTATE_270;   // the board's header end at the top
-    case Orientation::LandscapeFlipped: return ESP_LV_ADAPTER_ROTATE_90;
-    case Orientation::Portrait:         return ESP_LV_ADAPTER_ROTATE_180;
-    case Orientation::PortraitFlipped:  return ESP_LV_ADAPTER_ROTATE_0;
-  }
-  return ESP_LV_ADAPTER_ROTATE_270;
-}
+esp_lv_adapter_rotation_t adapterRotation(Orientation o) { return esp_lv_adapter_rotation_t(panelAngle(o)); }
 }  // namespace
 
 bool Display::setOrientation(Orientation o) {           // LVGL task, lock held

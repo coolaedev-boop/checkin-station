@@ -1,4 +1,6 @@
-# AVTF B.E.S.S. v2026.2
+# AVTF B.E.S.T. v2026.2
+
+**B.E.S.T. = Barcode Equipment Station Tracker.** (It was called B.E.S.S., Barcode Equipment Scanner System, until December 2026. The `bess` folder names, the `AVTF BESS OS.fig` file name and the `AVTF BESS OS` mentions in the asset pipeline are the old name and were left alone so builds and paths keep working.)
 
 The equipment check-in/out app for the Rev D handheld (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, 1280 × 720), rebuilt from the Figma file in [`design/AVTF BESS OS.fig`](../design/AVTF%20BESS%20OS.fig). It does the same job as the ESP32-S3 station in the repository root and talks to the same Google Apps Script backend (`apps-script/station/Code.gs`).
 
@@ -36,6 +38,18 @@ The UI runs in landscape (1280 × 720, the Figma design) or portrait (720 × 128
 - **The backgrounds** are stored zlib-compressed: about 230 KB for all 12, instead of 11 MB. The set for the current orientation is inflated into PSRAM (about 4 MB) when the loading screen finishes, and again on each landscape/portrait turn.
 
 `make -C simulator/bess test` checks the turning logic. `make -C simulator/bess shots` saves every screen both ways. In the interactive simulator, Tab turns the screen.
+
+## Camera scanning
+
+With the OV5647 on the board's CAMERA connector, Check In and Check Out get a **Camera** button. It opens a phone-style camera view: the live preview fills the screen, red corner brackets aim it, and a white sheet holds the shutter. The sheet is at the bottom in portrait and down the right side in landscape.
+
+- **Scan** looks for a code for up to 2 s (`CAMERA_SCAN_WINDOW_MS`). The first code goes into the same queue as the Bluetooth scanner, so it's handled exactly like a scanner scan. The view stays open for the next item until Done. Nothing is decoded between presses.
+- **Reads** EAN-13/8, UPC-A/E (as the 12 digits a scanner sends), Code 128/39/93, ITF, Codabar, DataBar and QR, at any angle. It uses ZXing-C++ 3.1.1 (`third_party/zxing-cpp`, Apache-2.0).
+- **The camera** runs only while the view is open. It streams 800 × 640 at 50 fps through the P4's ISP (RGB565, auto exposure and white balance). The preview runs at about 25 fps, and decoding uses a separate lower-priority task. Both are on core 0.
+- **If the preview is sideways or upside down**, change `CAMERA_ROTATION` in `Config.h` by 90 or 180.
+- **Optional**, like the vibration motor and motion sensor: without a camera, or with `USE_CAMERA` false, the buttons don't appear. Settings → Telemetry → Add-ons lists what was found.
+
+`make -C simulator/bess test` runs the real reader on synthetic camera pictures: turned, blurred, small, Code 128 and QR. The simulator's camera "sees" a fixture barcode.
 
 ## Battery
 

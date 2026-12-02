@@ -1,6 +1,7 @@
 // Check In (Figma "CheckIn"): every scan here is a return. It shows the item (name,
 // barcode, description, photo) and lines it up; Check In returns everything lined up
 // under the signed-on person. Borrowing happens on Check Out.
+#include "Camera.h"
 #include "Device.h"
 #include "Inventory.h"
 #include "Screens.h"
@@ -16,10 +17,15 @@ lv_obj_t*   g_name = nullptr;
 lv_obj_t*   g_barcode = nullptr;
 lv_obj_t*   g_desc = nullptr;
 lv_obj_t*   g_button = nullptr;
+lv_obj_t*   g_camera = nullptr;              // only with a camera
 PhotoWell   g_photo;
 std::string g_shown;                         // barcode in the panel, empty before the first scan
 
 void updateButton() {
+  // The camera button appears once a camera was found at boot (after the screens were built)
+  const bool cam = Camera::present();
+  setVisible(g_camera, cam);
+  if (portrait()) lv_obj_set_width(g_button, cam ? 380 : 600);
   const size_t n = Session::returns().size();
   setEnabled(g_button, n > 0);
   setButtonText(g_button, n > 1 ? ("Check In (" + std::to_string(n) + ")").c_str() : "Check In");
@@ -74,6 +80,9 @@ void build(lv_obj_t* scr) {
   g_photo  = P ? photoWell(scr, X + (c.w - PHOTO_WELL_W) / 2, Y + 156) : photoWell(scr, X + 727, Y + 35);
   g_button = P ? button(scr, Btn::Primary, "Check In", X + 36, Y + 830, 600, 72, F_REG_22, onCheckIn)
                : button(scr, Btn::Primary, "Check In", X + 47, Y + 341, 300, 64, F_REG_22, onCheckIn);
+  auto cam = [](lv_event_t*) { CameraScreen::open(); };
+  g_camera = P ? button(scr, Btn::Outline, "Camera", X + 436, Y + 830, 200, 72, F_REG_22, cam)
+               : button(scr, Btn::Outline, "Camera", X + 367, Y + 341, 200, 64, F_REG_22, cam);
   if (g_shown.empty()) showNothing();      // a rebuild after a turn keeps the item on show
   else showItem(g_shown);
   updateButton();

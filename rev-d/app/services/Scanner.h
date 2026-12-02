@@ -36,5 +36,6 @@ void                     connect(const ScannerInfo& device);
 void                     forget();
 bool                     nextBarcode(std::string& out);
 void                     simulateScan(const std::string& code);
+void                     inject(const std::string& code);   // another source (the camera): same queue as the scanner
 ScannerStatus            status();
 }  // namespace Scanner

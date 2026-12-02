@@ -3,6 +3,7 @@
 // and item photo downloads after each sync (only photos whose hash changed).
 #include "Cloud.h"
 #include "Config.h"
+#include "Camera.h"
 #include "Device.h"
 #include "Rotation.h"
 #include "Inventory.h"
@@ -312,6 +313,7 @@ void pushMetrics() {
   cJSON_AddNumberToObject(d, "battery_hours", b.hoursOnBattery);
   cJSON_AddBoolToObject(d, "low_power", Power::lowPower());
   cJSON_AddBoolToObject(d, "haptics", Haptics::present());
+  cJSON_AddStringToObject(d, "camera", Camera::sensor());
   cJSON_AddStringToObject(d, "motion", Motion::present() ? Motion::chip() : "none");
   cJSON_AddStringToObject(d, "orientation", Rotation::name(Rotation::shown()));
   cJSON_AddStringToObject(d, "fw_version", BESS_VERSION);

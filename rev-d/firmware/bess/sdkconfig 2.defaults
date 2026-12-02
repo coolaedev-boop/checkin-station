@@ -1,4 +1,4 @@
-# AVTF B.E.S.S. v2026.2. Layered on ../sdkconfig.defaults and the silicon profile.
+# AVTF B.E.S.T. v2026.2. Layered on ../sdkconfig.defaults and the silicon profile.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

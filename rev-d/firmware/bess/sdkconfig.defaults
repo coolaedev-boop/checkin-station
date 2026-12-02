@@ -1,4 +1,4 @@
-# AVTF B.E.S.S. v2026.2. Layered on ../sdkconfig.defaults and the silicon profile.
+# AVTF B.E.S.T. v2026.2. Layered on ../sdkconfig.defaults and the silicon profile.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
@@ -59,3 +59,18 @@ CONFIG_LITTLEFS_MAX_PARTITIONS=1
 
 # Never reformat the microSD card (it isn't used by this app at all)
 # CONFIG_BSP_SD_FORMAT_ON_MOUNT_FAIL is not set
+
+# Camera barcode scanning: OV5647 on MIPI-CSI, ISP to RGB565 with auto exposure/white balance.
+# 800x640 at 50 fps: 1 MB a frame (the 800x1280 mode would double every buffer).
+CONFIG_CAMERA_OV5647=y
+CONFIG_CAMERA_OV5647_MIPI_RAW8_800X640_50FPS=y
+CONFIG_CAMERA_OV5647_MIPI_DEFAULT_FMT_RAW8_800X640_50FPS=y
+CONFIG_ESP_VIDEO_ENABLE_MIPI_CSI_VIDEO_DEVICE=y
+CONFIG_ESP_VIDEO_ENABLE_ISP_VIDEO_DEVICE=y
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
+# The hardware JPEG decoder stays with the item photos
+CONFIG_ESP_VIDEO_ENABLE_HW_JPEG_VIDEO_DEVICE=n
+CONFIG_ESP_VIDEO_ENABLE_HW_H264_VIDEO_DEVICE=n
+# The barcode reader (ZXing-C++) reports malformed input with exceptions; CodeReader catches them
+CONFIG_COMPILER_CXX_EXCEPTIONS=y
+CONFIG_COMPILER_CXX_EXCEPTIONS_EMG_POOL_SIZE=1024

@@ -19,6 +19,16 @@ enum class Orientation : uint8_t { Landscape, Portrait, LandscapeFlipped, Portra
 enum class RotationMode : uint8_t { Auto, Landscape, Portrait, LandscapeFlipped, PortraitFlipped, Count };
 
 inline bool isPortrait(Orientation o) { return o == Orientation::Portrait || o == Orientation::PortraitFlipped; }
+// How the display draws each orientation on the panel (esp_lvgl_adapter rotation, degrees)
+inline int panelAngle(Orientation o) {
+  switch (o) {
+    case Orientation::Landscape:        return 270;   // the board's header end at the top
+    case Orientation::LandscapeFlipped: return 90;
+    case Orientation::Portrait:         return 180;
+    case Orientation::PortraitFlipped:  return 0;
+  }
+  return 270;
+}
 
 // Turns gravity samples into an orientation, without flicker: the device has to be clearly
 // tilted (not lying flat), within 30 degrees of the new edge (so a 15 degree band either side

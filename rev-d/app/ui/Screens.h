@@ -54,6 +54,16 @@ void saveForRebuild();           // before the screen turns...
 void restoreAfterRebuild();      // ...and after the rebuild: open again as it was
 }
 
+// Camera barcode scanning over everything; codes go to the scanner queue. Only with a camera.
+namespace CameraScreen {
+void build(lv_obj_t* scr);
+bool open();
+bool isOpen();
+void close();
+void saveForRebuild();           // before the screen turns (closes the camera)...
+void restoreAfterRebuild();      // ...and after: open again
+}
+
 namespace SignOnScreen {
 void build(lv_obj_t* screen);
 void refresh();

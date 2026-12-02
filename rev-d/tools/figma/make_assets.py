@@ -117,8 +117,9 @@ DOWN = PH - 720                                               # bottom-anchored 
 APP_CARD_P = (24, 112, 672, 938)
 SIGNIN_CARD_P = (40, 96, 640, 840)
 LOGO_P = (532, 1138, 0.85)                                    # top left, scale
-GEAR_P = (462, 1178)                                          # gear circle's top left
-TAB_CROP_P = [0, PH - 200, 450, 200]
+TABS_SCALE_P = 0.78                                           # the tab group, smaller on the narrow screen
+GEAR_P = (414, 1196)                                          # gear circle's top left, between tabs and logo
+TAB_CROP_P = [0, PH - 156, 352, 156]                          # 450 x 200 at 78%
 LOADING_BOTTOM_P = 1172                                       # LoadingScreen.cpp: portrait strip bottom
 
 
@@ -188,7 +189,8 @@ def app_portrait(frame, with_tabs):
     parts = chrome_parts(frame, False)
     parts.append((gear, lambda n, d: SKIP if n["type"] == "TEXT" else FULL, at(gear, *GEAR_P)))
     if with_tabs:
-        parts += [(n, FULL, f"translate(0 {DOWN})") for n in top if is_tab(n)]
+        # scaled about the bottom-left corner, so the tabs still sit on the screen's bottom edge
+        parts += [(n, FULL, f"translate(0 {PH}) scale({TABS_SCALE_P}) translate(0 -720)") for n in top if is_tab(n)]
     return parts, lambda: card_svg(card, *APP_CARD_P)
 
 

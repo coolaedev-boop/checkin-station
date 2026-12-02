@@ -140,6 +140,22 @@ int shots(const std::string& dir, bool portrait) {
   Scanner::simulateScan("036000291452");       // a return
   step(100);
   savePng(dir + "/04_checkin.png");
+  CameraScreen::open();                        // the simulated camera sees 012345678905
+  auto camFrames = [] {                        // frames arrive in real time
+    for (int i = 0; i < 12; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      step(30);
+    }
+  };
+  camFrames();
+  savePng(dir + "/04b_camera.png");
+  if (portrait) tap(360, 1150);                // the shutter
+  else tap(1140, 440);
+  camFrames();
+  savePng(dir + "/04c_camera_scanned.png");
+  CameraScreen::close();
+  step(100);
+  savePng(dir + "/04d_checkin_after_camera.png");
 
   Nav::go(ScreenId::CheckOut);
   Scanner::simulateScan("012345678912");
@@ -182,7 +198,7 @@ int shots(const std::string& dir, bool portrait) {
   step(50);
   savePng(dir + "/11_logout_dialog.png");
 
-  std::printf("saved 14 screens to %s\n", dir.c_str());
+  std::printf("saved 17 screens to %s\n", dir.c_str());
   for (const std::string& e : Sim::events) std::printf("  cloud: %s\n", e.c_str());
   return 0;
 }
@@ -273,7 +289,7 @@ int main(int argc, char** argv) {
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered defer:NO];
     window.contentAspectRatio = NSMakeSize(W, H);
-    window.title = @"AVTF B.E.S.S. v2026.2 (simulator)";
+    window.title = @"AVTF B.E.S.T. v2026.2 (simulator)";
     SimView* view = [[SimView alloc] initWithFrame:frame];
     window.contentView = view;
     g_window = window;
