@@ -63,7 +63,21 @@ With the OV5647 on the board's CAMERA connector, Check In and Check Out get a **
 | Cycles, lifetime | Every percent used on battery is counted (100 = one cycle), plus hours run on battery. Kept in `/data/battery.bin` |
 | Time left | Learned from how fast the percent actually falls, separately for normal use and Low Power Mode. Starts from `BATTERY_DRAW_MW` until it has measured |
 
-The status bar battery turns green on charge, amber in Low Power Mode and red at 10%. Warnings appear at 10% and 5%. The same figures go to the Metrics sheet with each telemetry push.
+**Status bar:** icons only. The battery is a Tabler outline with the charge drawn inside it: black, or amber in Low Power Mode. While charging it's green with a bolt, and when charged it's completely full. At 10% or below it's a red sliver, and with no reading it's a grey outline (never "0%"). Warnings appear at 10% and 5%.
+
+**Status panel:** tap the top-right icons. A read-only card shows four rows:
+- **Battery:** percent and "Charging · about 45 min to full" / "estimating..." / "Charged" / "On battery · about 3h 50m left".
+- **Wi-Fi:** network and signal, connecting, or offline.
+- **Scanner:** name, connecting, or disconnected.
+- **Sheets:** last sync, events waiting, or what's wrong.
+
+A tap anywhere closes it, and Settings stays behind the PIN. The same figures go to the Metrics sheet.
+
+**Charging, like a phone:** the cell voltage says little until the charger switches to topping up, so the percent climbs with time from where it was at plug-in, at the learned charge speed. Time-to-full appears after 3 minutes of steady charging and counts down. "Charged" means the top-up (about 35 min at 4.15 V and above) has finished. Each complete charge teaches the real speed (`BATTERY_CHARGE_MA` is only the first guess).
+
+**Charging while off:** the board's charger (U19 ETA6098) takes USB 5 V from either USB-C port through the Q2/Q3 ideal diodes. The POWER key controller (U20, switching Q6) only switches the system rail after that. So the battery charges whenever a cable is in, on or off, with no firmware involved. With USB in, the board also runs from USB, not the battery.
+
+**Too low to start:** at power-on the battery is read before the screen and radios load it. Below `START_MIN_VOLTS` (about 3%), an empty battery with a red sliver shows on black for 4 s. Then the screen goes dark and the board deep-sleeps, waking every 30 s to check for a charger without lighting the screen. A charger (its push on the cell) shows a green bolt and BESS starts, since USB powers it. So does the cell recovering past `START_RESUME_VOLTS`. Pressing POWER cuts power, and the next press starts over.
 
 ## Low Power Mode
 

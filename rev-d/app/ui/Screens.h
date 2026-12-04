@@ -6,6 +6,7 @@
 //  LVGL isn't thread-safe: everything here runs on the LVGL task only.
 // ============================================================================
 #include "lvgl.h"
+#include "Device.h"
 #include "Session.h"
 #include <stdint.h>
 #include <string>
@@ -29,6 +30,12 @@ void destroyOverlay();           // before rebuilding for the other orientation
 void layout(ScreenId shown);
 void refreshSession();
 void refreshStatus();            // 1 Hz
+// Status panel: tap the top-right icons for battery, Wi-Fi, scanner and Sheets at a glance
+void openStatusPanel();          // (opening it again closes it)
+void closeStatusPanel();
+bool statusPanelOpen();
+void refreshStatusPanel();
+std::string batteryLine(const BatteryStatus& b);   // "Charging · about 45 min to full", also in Settings
 void toast(const std::string& text, bool warning = false);
 void hideToast();
 // A two-button question over everything. onYes runs if the right button is pressed.
@@ -37,6 +44,12 @@ void closeConfirm();
 bool confirmOpen();
 void reshowConfirm();            // the last one again (after the screen turns)
 }  // namespace Chrome
+
+// Too low to start: an empty battery on black (green bolt once charging). Its own screen.
+namespace DeadBatteryScreen {
+void show(bool charging);
+void close();                    // after another screen was loaded
+}
 
 namespace LoadingScreen {
 void show(void (*onDone)());     // its own LVGL screen with the moving wave; onDone once boot finishes

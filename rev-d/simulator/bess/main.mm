@@ -197,8 +197,32 @@ int shots(const std::string& dir, bool portrait) {
   Nav::logOut();                               // cart has two items: asks first
   step(50);
   savePng(dir + "/11_logout_dialog.png");
+  Chrome::closeConfirm();
+  step(50);
+  Chrome::openStatusPanel();                   // tap on the top-right icons
+  step(50);
+  savePng(dir + "/12_status_panel.png");
+  Chrome::closeStatusPanel();
+  step(50);
+  Sim::batteryVolts = 4.10f;                   // plugged in: the charger's push on the cell
+  for (int i = 0; i < 40; ++i) {               // ~40 s for the power task to see the jump
+    step(1000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  Chrome::openStatusPanel();
+  step(50);
+  savePng(dir + "/12b_status_charging.png");
+  Chrome::closeStatusPanel();
+  Sim::batteryVolts = 3.95f;
+  step(50);
+  DeadBatteryScreen::show(false);              // too low to start
+  step(50);
+  savePng(dir + "/13_battery_dead.png");
+  DeadBatteryScreen::show(true);               // ...charger plugged in
+  step(50);
+  savePng(dir + "/13b_battery_dead_charging.png");
 
-  std::printf("saved 17 screens to %s\n", dir.c_str());
+  std::printf("saved 21 screens to %s\n", dir.c_str());
   for (const std::string& e : Sim::events) std::printf("  cloud: %s\n", e.c_str());
   return 0;
 }

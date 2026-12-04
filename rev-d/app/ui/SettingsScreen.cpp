@@ -96,7 +96,7 @@ void build(lv_obj_t* scr) {
   lv_obj_t* t = P ? rect(scr, c.x + 28, c.y + 524, 616, 392, ROW_SOFT, 20) : rect(scr, c.x + 748, c.y + 20, 360, 392, ROW_SOFT, 20);
   g_valueW = P ? 568 : 312;
   text(t, "Telemetry:", F_MED_26, INK, 24, 14);
-  const char* labels[METRICS] = {"Battery", "Status", "Health", "Time left", "Lifetime",
+  const char* labels[METRICS] = {"Battery", "Status", "Health", "Time", "Lifetime",
                                  "RAM", "PSRAM", "Uptime", "CPU Temp", "Add-ons"};
   for (int i = 0; i < METRICS; ++i) g_metric[i] = metric(t, i, labels[i]);
   text(t, BESS_VERSION, F_REG_13, MUTED, 24, 372);
@@ -164,8 +164,12 @@ void tick() {
   setTextIfChanged(g_metric[STATUS], Power::stateText(b.state));
   snprintf(buf, sizeof(buf), "%d%%   %.1f cycles", b.healthPercent, b.cycles);
   setTextIfChanged(g_metric[HEALTH], buf);
-  if (b.minutesLeft != UINT32_MAX) snprintf(buf, sizeof(buf), "about %s", formatDuration(b.minutesLeft * 60).c_str());
-  else snprintf(buf, sizeof(buf), "%s", b.state == ChargeState::Charging ? "Charging" : "-");
+  // Same wording as the status panel: "about 45 min to full", "estimating...", "about 3h 50m left"
+  if (b.state == ChargeState::Charging)
+    snprintf(buf, sizeof(buf), "%s", b.minutesToFull == UINT32_MAX ? "estimating..." : ("about " + formatDuration(b.minutesToFull * 60) + " to full").c_str());
+  else if (b.state == ChargeState::Full) snprintf(buf, sizeof(buf), "full");
+  else if (b.minutesLeft != UINT32_MAX) snprintf(buf, sizeof(buf), "about %s left", formatDuration(b.minutesLeft * 60).c_str());
+  else snprintf(buf, sizeof(buf), "-");
   setTextIfChanged(g_metric[TIME_LEFT], buf);
   snprintf(buf, sizeof(buf), "%lu h on battery", (unsigned long)b.hoursOnBattery);
   setTextIfChanged(g_metric[LIFETIME], buf);

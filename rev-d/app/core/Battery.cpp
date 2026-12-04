@@ -14,6 +14,13 @@ constexpr float    FALL_2MIN_V     = -0.005f;
 constexpr float    FLAT_2MIN_V     = 0.004f;
 constexpr uint32_t SETTLE_MS       = 120000;   // Unknown until this long after the battery is seen
 constexpr uint32_t SAVE_EVERY_MS   = 10 * 60 * 1000;
+constexpr uint32_t CHARGE_SETTLE_MS = 3 * 60 * 1000;   // before saying how long a charge will take
+// Charging, as phones show it: the cell voltage says little until the charger switches to
+// topping up (constant voltage, at FULL_V), so until then the percent climbs with time from
+// where it started, at the learned charge speed. Topping up takes about TOP_UP_MS and covers
+// the last TOP_UP_FROM..100%. "Charged" is when it's done.
+constexpr int      TOP_UP_FROM     = 85;
+constexpr uint32_t TOP_UP_MS       = 35 * 60 * 1000;
 
 float approach(float current, float target, uint32_t dtMs, float tauMs) {
   const float a = dtMs >= tauMs ? 1.f : float(dtMs) / tauMs;
@@ -48,8 +55,17 @@ float BatteryEstimator::delta(int back) const {
   return hist_[now] - hist_[then];
 }
 
+float BatteryEstimator::chargeMinPerPercent() const {
+  return mem_.chargeMinPerPercent > 0 ? mem_.chargeMinPerPercent : float(BATTERY_MAH) / BATTERY_CHARGE_MA * 60.f / 100.f;
+}
+
 void BatteryEstimator::setState(ChargeState s) {
   if (s == state_) return;
+  if (s == ChargeState::Charging) {
+    chargeSince_ = lastMs_;
+    chargeFromPct_ = shown_;                    // where it was on battery (-1: unknown, worked out below)
+    cvSince_ = 0;
+  }
   state_ = s;
   slow_  = fast_;                               // the charger's push on the voltage comes and goes at once
   shown_ = -1;                                  // the percent starts over from the voltage
@@ -85,6 +101,8 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
     if (histCount_ < HISTORY) ++histCount_;
   }
 
+  bool save = false;
+
   // ---- Charging or not, from the voltage trend ----------------------------------------
   const float d30 = delta(3), d2 = delta(12), d5 = delta(30);
   const bool  jumpUp = d30 >= JUMP_V, jumpDown = d30 <= -JUMP_V;
@@ -100,8 +118,23 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
       if (jumpUp || climbing) setState(ChargeState::Charging);
       break;
     case ChargeState::Charging:
-      if (jumpDown || falling) setState(ChargeState::Discharging);
-      else if (fast_ >= FULL_V && fabsf(d2) <= FLAT_2MIN_V) setState(ChargeState::Full);
+      if (jumpDown || falling) {
+        setState(ChargeState::Discharging);
+      } else {
+        if (!cvSince_ && fast_ >= FULL_V) cvSince_ = nowMs;   // topping up now
+        if (cvSince_ && nowMs - cvSince_ >= TOP_UP_MS) {
+          // A whole charge seen: learn how fast it went before topping up
+          const int pts = TOP_UP_FROM - chargeFromPct_;
+          if (chargeFromPct_ >= 0 && pts >= 10 && cvSince_ > chargeSince_) {
+            float mpp = float(cvSince_ - chargeSince_) / 60000.f / float(pts);
+            mpp = mpp < 0.2f ? 0.2f : mpp > 30.f ? 30.f : mpp;
+            float& learned = mem_.chargeMinPerPercent;
+            learned = learned > 0 ? learned * 0.5f + mpp * 0.5f : mpp;
+            save = true;
+          }
+          setState(ChargeState::Full);
+        }
+      }
       break;
     case ChargeState::Full:
       if (jumpDown || (fast_ < FULL_V - 0.1f && falling)) setState(ChargeState::Discharging);
@@ -114,6 +147,16 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
   const int before = shown_;
   if (state_ == ChargeState::Full) {
     shown_ = 100;
+  } else if (state_ == ChargeState::Charging) {
+    if (chargeFromPct_ < 0) chargeFromPct_ = percentFor(slow_ - CHARGE_OFFSET_V);   // plugged in before we knew
+    float expected = float(chargeFromPct_) + float(nowMs - chargeSince_) / 60000.f / chargeMinPerPercent();
+    if (expected > TOP_UP_FROM + 5) expected = TOP_UP_FROM + 5;                // the voltage has to say it's topping up
+    if (cvSince_) {
+      const float topUp = TOP_UP_FROM + (99 - TOP_UP_FROM) * float(nowMs - cvSince_) / float(TOP_UP_MS);
+      if (topUp > expected) expected = topUp;
+    }
+    const int pct = expected > 99 ? 99 : int(expected);
+    if (pct > shown_) shown_ = pct;
   } else {
     // The curve is for a resting cell: a charging cell reads high, a loaded one reads low
     // (the draw through the pack's internal resistance, ~70 mV in normal use).
@@ -121,11 +164,9 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
     const int raw = percentFor(rest);
     if (shown_ < 0 || state_ == ChargeState::Unknown) shown_ = raw;
     else if (state_ == ChargeState::Discharging) shown_ = raw < shown_ ? raw : shown_;
-    else if (state_ == ChargeState::Charging) shown_ = raw > shown_ ? raw : shown_;
   }
 
   // ---- Wear, lifetime and drain rate (on battery only) ------------------------------------
-  bool save = false;
   if (state_ == ChargeState::Discharging) {
     if (before >= 0 && shown_ < before) {
       mem_.drainedPercent += float(before - shown_);
@@ -153,6 +194,7 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
   } else {
     anchorPct_ = -1;
   }
+
   if (mem_.secondsOnBattery - savedSec_ >= SAVE_EVERY_MS / 1000) save = true;
   if (save) savedSec_ = mem_.secondsOnBattery;
   return save;
@@ -171,6 +213,15 @@ BatteryStatus BatteryEstimator::status(bool lowPower) const {
   if ((state_ == ChargeState::Discharging || state_ == ChargeState::Unknown) && shown_ >= 0) {
     const float learned = mem_.minPerPercent[lowPower ? 1 : 0];
     s.minutesLeft = uint32_t(float(shown_) * (learned > 0 ? learned : defaultMinPerPercent(lowPower)));
+  }
+  // To full: only once the charge has held a while (a plug-in jump settles first), so the
+  // number shown means something; "estimating" before that.
+  s.minutesToFull = UINT32_MAX;
+  if (state_ == ChargeState::Full) s.minutesToFull = 0;
+  else if (state_ == ChargeState::Charging && shown_ >= 0 && lastMs_ - chargeSince_ >= CHARGE_SETTLE_MS) {
+    float ms = cvSince_ ? float(TOP_UP_MS) - float(lastMs_ - cvSince_)
+                        : float(TOP_UP_FROM - (shown_ < TOP_UP_FROM ? shown_ : TOP_UP_FROM)) * chargeMinPerPercent() * 60000.f + TOP_UP_MS;
+    s.minutesToFull = ms < 60000.f ? 1 : uint32_t(ms / 60000.f + 0.5f);
   }
   return s;
 }

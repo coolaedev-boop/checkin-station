@@ -292,6 +292,7 @@ void Nav::go(ScreenId id) {
   if (TextEntry::isOpen()) TextEntry::close();
   if (CameraScreen::isOpen()) CameraScreen::close();   // the camera only runs while you scan with it
   Chrome::hideToast();
+  Chrome::closeStatusPanel();
   for (size_t i = 0; i < SCREEN_COUNT; ++i) Theme::setVisible(g_screens[i], i == static_cast<size_t>(id));
   g_current = id;
   Chrome::layout(id);

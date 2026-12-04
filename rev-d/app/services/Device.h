@@ -41,6 +41,7 @@ struct BatteryStatus {
   int         healthPercent;    // estimated from wear (charge cycles), 0-100
   float       cycles;           // full charge cycles used, counted since this battery was first seen
   uint32_t    minutesLeft;      // estimated runtime on battery; UINT32_MAX while charging or unknown
+  uint32_t    minutesToFull;    // charging: estimated time to full; UINT32_MAX while estimating or not charging; 0 when full
   uint32_t    hoursOnBattery;   // lifetime hours this device has run on battery
 };
 

@@ -33,12 +33,20 @@ constexpr uint32_t PHOTOS_PER_SYNC       = 8;              // photo downloads pe
 // The schematic's divider is R12 200K over R15 100K (both 1%): the pin sees a third of the
 // cell. BATTERY_DIVIDER is (battery volts) / (volts at the pin); fine-tune against a meter.
 constexpr float    BATTERY_DIVIDER          = 3.0f;
-constexpr uint32_t BATTERY_MAH              = 2500;   // the pack's rated capacity
+constexpr uint32_t BATTERY_MAH              = 3000;   // the pack's rated capacity (ETWOWUP 103665)
+constexpr uint32_t BATTERY_CHARGE_MA        = 1000;   // first guess at the charger's current, until learned
 constexpr uint32_t BATTERY_RATED_CYCLES     = 500;    // cycles to 80% capacity (typical LiPo rating)
 constexpr uint32_t BATTERY_DRAW_MW          = 2000;   // first guess at the draw, until time left is learned
 constexpr uint32_t LOW_POWER_DRAW_MW        = 900;
 constexpr float    BATTERY_IR_OHMS          = 0.15f;  // pack + wiring resistance: reading under load is this x current low
 constexpr int      LOW_BATTERY_PERCENT      = 10;     // warn on screen at and below this
+// Too low to start (measured at power-on, before the screen and radios load it): the
+// battery screen shows and the board sleeps, checking for a charger, until it's back above
+// START_RESUME_VOLTS (or a charger is plugged in: USB then powers everything).
+constexpr float    START_MIN_VOLTS          = 3.30f;  // about 3% resting
+constexpr float    START_RESUME_VOLTS       = 3.45f;  // about 5% resting
+constexpr uint32_t DEAD_SHOW_MS             = 4000;   // how long the empty battery shows
+constexpr uint32_t DEAD_RECHECK_S           = 30;     // asleep: look for a charger this often
 
 // ---- Optional parts ---------------------------------------------------------------------
 // Everything works without the vibration motor (DRV2605L + LRA) and the motion sensor: each

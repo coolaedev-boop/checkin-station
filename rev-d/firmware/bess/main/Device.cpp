@@ -95,29 +95,36 @@ void powerTask(void*) {
 }
 }  // namespace
 
+// The ADC is set up on first use: main.cpp reads the battery at power-on, before the rest
+static void initAdc() {
+  static bool tried = false;
+  if (tried) return;
+  tried = true;
+  adc_unit_t unit;
+  if (adc_oneshot_io_to_channel(BAT_GPIO, &unit, &g_chan) != ESP_OK) return;
+  adc_oneshot_unit_init_cfg_t ucfg{};
+  ucfg.unit_id = unit;
+  if (adc_oneshot_new_unit(&ucfg, &g_adc) != ESP_OK) {
+    g_adc = nullptr;
+    return;
+  }
+  adc_oneshot_chan_cfg_t ccfg{};
+  ccfg.atten    = ADC_ATTEN_DB_12;               // up to ~3.1 V at the pin; a full cell gives 1.4 V
+  ccfg.bitwidth = ADC_BITWIDTH_DEFAULT;
+  adc_oneshot_config_channel(g_adc, g_chan, &ccfg);
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+  adc_cali_curve_fitting_config_t cal{};
+  cal.unit_id  = unit;
+  cal.chan     = g_chan;
+  cal.atten    = ADC_ATTEN_DB_12;
+  cal.bitwidth = ADC_BITWIDTH_DEFAULT;
+  if (adc_cali_create_scheme_curve_fitting(&cal, &g_cali) != ESP_OK) g_cali = nullptr;
+#endif
+}
+
 void PowerHw::begin(void (*poll)()) {
   g_poll = poll;
-  adc_unit_t unit;
-  if (adc_oneshot_io_to_channel(BAT_GPIO, &unit, &g_chan) == ESP_OK) {
-    adc_oneshot_unit_init_cfg_t ucfg{};
-    ucfg.unit_id = unit;
-    if (adc_oneshot_new_unit(&ucfg, &g_adc) == ESP_OK) {
-      adc_oneshot_chan_cfg_t ccfg{};
-      ccfg.atten    = ADC_ATTEN_DB_12;           // up to ~3.1 V at the pin; a full cell gives 1.4 V
-      ccfg.bitwidth = ADC_BITWIDTH_DEFAULT;
-      adc_oneshot_config_channel(g_adc, g_chan, &ccfg);
-#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
-      adc_cali_curve_fitting_config_t cal{};
-      cal.unit_id  = unit;
-      cal.chan     = g_chan;
-      cal.atten    = ADC_ATTEN_DB_12;
-      cal.bitwidth = ADC_BITWIDTH_DEFAULT;
-      if (adc_cali_create_scheme_curve_fitting(&cal, &g_cali) != ESP_OK) g_cali = nullptr;
-#endif
-    } else {
-      g_adc = nullptr;
-    }
-  }
+  initAdc();
   if (!g_adc) ESP_LOGW("power", "battery ADC unavailable");
   else {
     const float v = cellVolts();
@@ -128,6 +135,7 @@ void PowerHw::begin(void (*poll)()) {
 }
 
 float PowerHw::cellVolts() {
+  initAdc();
   if (!g_adc) return -1.f;
   int sum = 0, n = 0;
   for (int i = 0; i < 16; ++i) {

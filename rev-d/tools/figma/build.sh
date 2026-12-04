@@ -16,9 +16,9 @@ rm -rf "$out/images"
 node "$here/render_assets.js" "$build/svg/spec.json" "$out"
 
 # Fonts: Lexend (SIL Open Font License), 4 bpp, uncompressed (faster to draw than compressed).
-# ASCII plus degree, bullet (password dots), ellipsis and em dash.
+# ASCII plus degree, middle dot (status lines), bullet (password dots), ellipsis and em dash.
 fonts=$here/node_modules/@fontsource/lexend/files
-range=0x20-0x7E,0xB0,0x2022,0x2026,0x2014
+range=0x20-0x7E,0xB0,0xB7,0x2022,0x2026,0x2014
 make_font() {   # weight-name weight sizes...
     local name=$1 weight=$2; shift 2
     for size in "$@"; do

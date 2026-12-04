@@ -167,6 +167,15 @@ ${decls.join('\n')}
 #endif
 `);
 fs.writeFileSync(path.join(outDir, 'assets.c'), `${banner}#include "assets.h"\n\n${descs.join('\n\n')}\n`);
+// Layout numbers make_assets.py placed the art with (portrait tabs, gear, card): one source
+const layoutPath = path.join(path.dirname(specPath), 'layout.json');
+if (fs.existsSync(layoutPath)) {
+  const layout = JSON.parse(fs.readFileSync(layoutPath, 'utf8'));
+  fs.writeFileSync(path.join(outDir, 'layout.h'), `${banner}#pragma once
+/* Where tools/figma/make_assets.py put the baked art; the UI places its live parts by these. */
+${Object.entries(layout).map(([k, v]) => `#define ${k} ${v}`).join('\n')}
+`);
+}
 const sym = (n) => `BESS_SYM(bess_asset_${n})`;
 fs.writeFileSync(path.join(outDir, 'assets.S'), `${banner}/* Needs -I <this dir>/images so .incbin finds the files. */
 #ifdef __APPLE__

@@ -91,3 +91,39 @@ BESS_SYM(bess_asset_ic_arrow):
     .p2align 6
 BESS_SYM(bess_asset_ic_check):
     .incbin "ic_check.bin"
+    .globl BESS_SYM(bess_asset_ic_battery_t)
+    .p2align 6
+BESS_SYM(bess_asset_ic_battery_t):
+    .incbin "ic_battery_t.bin"
+    .globl BESS_SYM(bess_asset_ic_bolt)
+    .p2align 6
+BESS_SYM(bess_asset_ic_bolt):
+    .incbin "ic_bolt.bin"
+    .globl BESS_SYM(bess_asset_ic_bolt_halo)
+    .p2align 6
+BESS_SYM(bess_asset_ic_bolt_halo):
+    .incbin "ic_bolt_halo.bin"
+    .globl BESS_SYM(bess_asset_ic_row_battery)
+    .p2align 6
+BESS_SYM(bess_asset_ic_row_battery):
+    .incbin "ic_row_battery.bin"
+    .globl BESS_SYM(bess_asset_ic_row_wifi)
+    .p2align 6
+BESS_SYM(bess_asset_ic_row_wifi):
+    .incbin "ic_row_wifi.bin"
+    .globl BESS_SYM(bess_asset_ic_row_bluetooth)
+    .p2align 6
+BESS_SYM(bess_asset_ic_row_bluetooth):
+    .incbin "ic_row_bluetooth.bin"
+    .globl BESS_SYM(bess_asset_ic_row_cloud)
+    .p2align 6
+BESS_SYM(bess_asset_ic_row_cloud):
+    .incbin "ic_row_cloud.bin"
+    .globl BESS_SYM(bess_asset_ic_battery_big)
+    .p2align 6
+BESS_SYM(bess_asset_ic_battery_big):
+    .incbin "ic_battery_big.bin"
+    .globl BESS_SYM(bess_asset_ic_bolt_big)
+    .p2align 6
+BESS_SYM(bess_asset_ic_bolt_big):
+    .incbin "ic_bolt_big.bin"

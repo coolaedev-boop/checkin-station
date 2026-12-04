@@ -135,3 +135,66 @@ lv_image_dsc_t img_ic_check = {
     .data_size = 551,
     .data = bess_asset_ic_check,
 };
+
+extern const uint8_t bess_asset_ic_battery_t[];
+lv_image_dsc_t img_ic_battery_t = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 40, .h = 40, .stride = 40},
+    .data_size = 1600,
+    .data = bess_asset_ic_battery_t,
+};
+
+extern const uint8_t bess_asset_ic_bolt[];
+lv_image_dsc_t img_ic_bolt = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 18, .h = 18, .stride = 18},
+    .data_size = 324,
+    .data = bess_asset_ic_bolt,
+};
+
+extern const uint8_t bess_asset_ic_bolt_halo[];
+lv_image_dsc_t img_ic_bolt_halo = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 18, .h = 18, .stride = 18},
+    .data_size = 324,
+    .data = bess_asset_ic_bolt_halo,
+};
+
+extern const uint8_t bess_asset_ic_row_battery[];
+lv_image_dsc_t img_ic_row_battery = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 30, .h = 30, .stride = 30},
+    .data_size = 900,
+    .data = bess_asset_ic_row_battery,
+};
+
+extern const uint8_t bess_asset_ic_row_wifi[];
+lv_image_dsc_t img_ic_row_wifi = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 30, .h = 30, .stride = 30},
+    .data_size = 900,
+    .data = bess_asset_ic_row_wifi,
+};
+
+extern const uint8_t bess_asset_ic_row_bluetooth[];
+lv_image_dsc_t img_ic_row_bluetooth = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 30, .h = 30, .stride = 30},
+    .data_size = 900,
+    .data = bess_asset_ic_row_bluetooth,
+};
+
+extern const uint8_t bess_asset_ic_row_cloud[];
+lv_image_dsc_t img_ic_row_cloud = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 30, .h = 30, .stride = 30},
+    .data_size = 900,
+    .data = bess_asset_ic_row_cloud,
+};
+
+extern const uint8_t bess_asset_ic_battery_big[];
+lv_image_dsc_t img_ic_battery_big = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 220, .h = 220, .stride = 220},
+    .data_size = 48400,
+    .data = bess_asset_ic_battery_big,
+};
+
+extern const uint8_t bess_asset_ic_bolt_big[];
+lv_image_dsc_t img_ic_bolt_big = {
+    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .flags = 0, .w = 96, .h = 96, .stride = 96},
+    .data_size = 9216,
+    .data = bess_asset_ic_bolt_big,
+};

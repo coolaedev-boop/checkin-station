@@ -1,4 +1,5 @@
 #include "Theme.h"
+#include "layout.h"
 #include "Device.h"
 #include "Photos.h"
 #include <stdio.h>
@@ -84,7 +85,9 @@ void    setOrientation(Orientation o) { s_portrait = isPortrait(o); }
 bool    portrait() { return s_portrait; }
 int32_t screenW() { return s_portrait ? 720 : 1280; }
 int32_t screenH() { return s_portrait ? 1280 : 720; }
-Box     card() { return s_portrait ? Box{24, 112, 672, 938} : Box{72, 86, 1136, 432}; }   // make_assets.py APP_CARD_P
+Box     card() {                                // the baked card: make_assets.py APP_CARD_P via layout.h
+  return s_portrait ? Box{BESS_APP_CARD_P_X, BESS_APP_CARD_P_Y, BESS_APP_CARD_P_W, BESS_APP_CARD_P_H} : Box{72, 86, 1136, 432};
+}
 int32_t listRowW() { return s_portrait ? 616 : 1080; }
 int32_t listRowH() { return s_portrait ? 84 : 64; }
 

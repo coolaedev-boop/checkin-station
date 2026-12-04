@@ -128,18 +128,36 @@ int main() {
   uint32_t plugAt = r.cell.t, chargingAt = 0, fullAt = 0;
   prev = -1;
   int falls = 0;
+  uint32_t estimateEarly = 0, estimateAt = 0, estimate = 0;
   r.run(4 * 3600 * 1000, [&](const BatteryStatus& st) {
     if (!chargingAt && st.state == ChargeState::Charging) chargingAt = r.cell.t;
     if (!fullAt && st.state == ChargeState::Full) fullAt = r.cell.t;
     if (st.state == ChargeState::Charging && prev >= 0 && st.percent < prev) ++falls;
     if (st.state == ChargeState::Charging) prev = st.percent;
+    // time to full: nothing for the first minutes, then a number; 0 once full
+    if (chargingAt && r.cell.t - chargingAt < 60000 && st.minutesToFull != UINT32_MAX) estimateEarly = st.minutesToFull;
+    if (getenv("TRACE") && chargingAt && (r.cell.t - chargingAt) % 300000 < 2000)
+      printf("  t+%3lu min soc %.0f shown %d learned %.2f est %ld %s\n", (unsigned long)((r.cell.t - chargingAt) / 60000), r.cell.soc,
+             st.percent, r.mem.chargeMinPerPercent, st.minutesToFull == UINT32_MAX ? -1L : long(st.minutesToFull), Power::stateText(st.state));
+    if (chargingAt && !estimateAt && r.cell.t - chargingAt >= 40 * 60000 && st.state == ChargeState::Charging) {
+      estimateAt = r.cell.t;
+      estimate = st.minutesToFull;
+    }
   });
   CHECK(chargingAt && chargingAt - plugAt <= 60000, "charging seen after %lu ms", (unsigned long)(chargingAt - plugAt));
   CHECK(fullAt != 0, "never Full");
   CHECK(falls == 0, "percent fell %d times while charging", falls);
   CHECK(r.lowPower && r.autoOff == 0, "manual Low Power Mode must stay on through a charge");
+  CHECK(estimateEarly == 0, "no time-to-full right after plugging in (%lu)", (unsigned long)estimateEarly);
+  {
+    const float realMin = (fullAt - estimateAt) / 60000.f;
+    CHECK(estimate != UINT32_MAX && estimate > realMin * 0.5f && estimate < realMin * 2.f,
+          "time to full %lu min, real %.0f", (unsigned long)estimate, realMin);
+    printf("charging: said %lu min to full, took %.0f\n", (unsigned long)estimate, realMin);
+  }
   s = r.est.status(true);
-  CHECK(s.percent == 100 && s.minutesLeft == UINT32_MAX, "full: %d%%, %lu", s.percent, (unsigned long)s.minutesLeft);
+  CHECK(s.percent == 100 && s.minutesLeft == UINT32_MAX && s.minutesToFull == 0, "full: %d%%, %lu", s.percent,
+        (unsigned long)s.minutesLeft);
   printf("plugged in: charging after %lu s, full after %.1f h\n", (unsigned long)((chargingAt - plugAt) / 1000),
          (fullAt - plugAt) / 3600000.f);
 
@@ -160,6 +178,7 @@ int main() {
   uint32_t unplugAt = r.cell.t, offAt = 0;
   r.run(5 * 60 * 1000, [&](const BatteryStatus& st) { if (!offAt && st.state == ChargeState::Discharging) offAt = r.cell.t; });
   CHECK(offAt && offAt - unplugAt <= 60000, "unplug seen after %lu ms", (unsigned long)(offAt - unplugAt));
+  CHECK(r.est.status(true).minutesToFull == UINT32_MAX, "no time to full once unplugged");
   printf("unplugged: on battery after %lu s at %d%%\n", (unsigned long)((offAt - unplugAt) / 1000), r.est.status(true).percent);
 
   // 7) No battery on the socket

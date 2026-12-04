@@ -229,5 +229,38 @@ emit("ic_arrow", [c for c in doc.children(doc.find(signin, "Group 3")) if c["typ
 bt_page = doc.frame(PAGE, "Settings — Bluetooth options")
 emit("ic_check", doc.find(bt_page, "✓", "TEXT"), "a8")
 
+# ---- Tabler icons (MIT, @tabler/icons in package.json): status, panel and battery screen ----
+TABLER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "node_modules", "@tabler", "icons", "icons")
+
+
+def tabler(name, icon, size, style="outline", stroke=None, halo=0):
+    """A Tabler icon as an A8 mask (tinted at runtime). stroke: line width in its 24-unit
+    grid; halo: extra outline around a filled icon, so it reads over a colour."""
+    src = open(os.path.join(TABLER, style, icon + ".svg")).read()
+    src = src.replace('width="24"', f'width="{size}"', 1).replace('height="24"', f'height="{size}"', 1)
+    src = src.replace('stroke="currentColor"', 'stroke="#000"').replace('fill="currentColor"', 'fill="#000"')
+    if stroke:
+        src = src.replace('stroke-width="2"', f'stroke-width="{stroke}"')
+    if halo:
+        src = src.replace('<svg ', f'<svg stroke="#000" stroke-width="{halo}" stroke-linejoin="round" ', 1)
+    path = os.path.join(out, name + ".svg")
+    open(path, "w").write(src)
+    spec.append({"name": name, "svg": path, "format": "a8", "crop": None, "figma": "tabler " + icon})
+
+
+tabler("ic_battery_t", "battery", 40, stroke=1.8)                 # status bar: Chrome draws the fill inside it
+tabler("ic_bolt", "bolt", 18, style="filled")                     # charging, over the fill
+tabler("ic_bolt_halo", "bolt", 18, style="filled", halo=3)        # white edge under it
+for icon in ("battery", "wifi", "bluetooth", "cloud"):            # status panel rows
+    tabler("ic_row_" + icon, icon, 30)
+tabler("ic_battery_big", "battery", 220, stroke=1.4)              # the low-battery screen
+tabler("ic_bolt_big", "bolt", 96, style="filled")
+
+# ---- Layout numbers the firmware must share with the art above ----------------------------
+json.dump({"BESS_TABS_SCALE_P_PERCENT": round(TABS_SCALE_P * 100), "BESS_GEAR_P_X": GEAR_P[0], "BESS_GEAR_P_Y": GEAR_P[1],
+           "BESS_APP_CARD_P_X": APP_CARD_P[0], "BESS_APP_CARD_P_Y": APP_CARD_P[1],
+           "BESS_APP_CARD_P_W": APP_CARD_P[2], "BESS_APP_CARD_P_H": APP_CARD_P[3]},
+          open(os.path.join(out, "layout.json"), "w"), indent=1)
+
 json.dump(spec, open(os.path.join(out, "spec.json"), "w"), indent=1)
 print(f"{len(spec)} assets -> {out}")

@@ -5,6 +5,7 @@
   "dependencies": {
     "@fontsource/lexend": "5.2.5",
     "@resvg/resvg-js": "2.6.2",
+    "@tabler/icons": "3.52.0",
     "lv_font_conv": "1.5.2"
   }
 }

@@ -6,7 +6,9 @@
 //  Core 0: boot, then Bluetooth (scanner), Wi-Fi and the Apps Script tasks.
 //  The app itself (app/core, app/ui) is shared with the Mac simulator.
 // ============================================================================
+#include "Battery.h"
 #include "Boot.h"
+#include "Screens.h"
 #include "Display.h"
 #include "Platform.h"
 #include "Ui.h"
@@ -16,9 +18,12 @@
 #include "esp_littlefs.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_sleep.h"
+#include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include <algorithm>
 #include <stdarg.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -79,6 +84,47 @@ void wrapTouch() {
 esp_lv_adapter_rotation_t adapterRotation(Orientation o) { return esp_lv_adapter_rotation_t(panelAngle(o)); }
 }  // namespace
 
+// ---- Too low to start ------------------------------------------------------------------
+// Like a phone: if the battery can't run the OS, show an empty battery, then sleep and check for
+// a charger every DEAD_RECHECK_S without lighting the screen. A charger lets it start at once:
+// USB powers the board directly (the battery then only charges). Survives deep sleep only:
+// pressing POWER (a real power cut) starts over with the battery screen.
+namespace {
+RTC_NOINIT_ATTR uint32_t s_deadMagic;
+RTC_NOINIT_ATTR float    s_deadVolts;
+constexpr uint32_t DEAD_MAGIC = 0xDEADBA77;
+
+float startupVolts() {                        // median of a few readings, nothing big running yet
+  float v[7];
+  for (float& x : v) {
+    x = PowerHw::cellVolts();
+    vTaskDelay(pdMS_TO_TICKS(15));
+  }
+  std::sort(v, v + 7);
+  return v[3];
+}
+
+void backlightPinOff() {                      // held low through deep sleep
+  gpio_reset_pin(BSP_LCD_BACKLIGHT);
+  gpio_set_direction(BSP_LCD_BACKLIGHT, GPIO_MODE_OUTPUT);
+  gpio_set_level(BSP_LCD_BACKLIGHT, 0);
+}
+
+[[noreturn]] void sleepUntilCharger(float volts) {
+  ESP_LOGW(TAG, "battery %.2f V: too low to start; checking for a charger every %lu s", volts,
+           (unsigned long)DEAD_RECHECK_S);
+  s_deadMagic = DEAD_MAGIC;
+  s_deadVolts = volts;
+  backlightPinOff();
+  gpio_hold_en(BSP_LCD_BACKLIGHT);
+#if SOC_GPIO_SUPPORT_HOLD_IO_IN_DSLP && !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+  gpio_deep_sleep_hold_en();
+#endif
+  esp_sleep_enable_timer_wakeup(uint64_t(DEAD_RECHECK_S) * 1000000ULL);
+  esp_deep_sleep_start();
+}
+}  // namespace
+
 bool Display::setOrientation(Orientation o) {           // LVGL task, lock held
   lv_display_t* disp = lv_display_get_default();
   const esp_lv_adapter_rotation_t r = adapterRotation(o);
@@ -125,6 +171,19 @@ extern "C" void app_main() {
     err = nvs_flash_init();
   }
   ESP_ERROR_CHECK(err);
+
+  // Battery first, before the screen and radios load it (see "Too low to start" above)
+  backlightPinOff();
+  gpio_hold_dis(BSP_LCD_BACKLIGHT);
+  const bool recheck = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && s_deadMagic == DEAD_MAGIC;
+  s_deadMagic = 0;
+  const float volts = startupVolts();
+  bool charger = false;
+  if (recheck) {
+    charger = volts - s_deadVolts >= 0.06f;               // a charger's push since the last check
+    if (!BatteryEstimator::canStartNow(s_deadVolts, volts)) sleepUntilCharger(volts);   // back to sleep, screen dark
+    ESP_LOGI(TAG, "battery %.2f V: %s", volts, charger ? "charger found, starting" : "recovered, starting");
+  }
   mountStorage();
 
   bsp_display_cfg_t cfg{};
@@ -147,9 +206,33 @@ extern "C" void app_main() {
   }
   // Not bsp_display_lock(): BSP 1.0.4 returns esp_lv_adapter_lock()'s esp_err_t as a bool, so it
   // says "false" exactly when it got the lock (ESP_OK is 0), and the lock is then never released.
+  bool deadShown = false;
+  if (!charger && BatteryEstimator::tooLowToStart(volts)) {
+    if (esp_lv_adapter_lock(-1) == ESP_OK) {
+      DeadBatteryScreen::show(false);
+      esp_lv_adapter_unlock();
+    }
+    bsp_display_backlight_on();
+    deadShown = true;
+    for (uint32_t t = 0; t < DEAD_SHOW_MS && !charger; t += 250) {   // plugged in while it shows?
+      vTaskDelay(pdMS_TO_TICKS(150));
+      charger = startupVolts() - volts >= 0.06f;
+    }
+    if (!charger) {
+      bsp_display_brightness_set(0);
+      sleepUntilCharger(volts);
+    }
+    if (esp_lv_adapter_lock(-1) == ESP_OK) {
+      DeadBatteryScreen::show(true);                                   // the bolt, then start
+      esp_lv_adapter_unlock();
+    }
+    vTaskDelay(pdMS_TO_TICKS(1500));
+  }
+  // Not bsp_display_lock() (see above)
   if (esp_lv_adapter_lock(-1) == ESP_OK) {
     wrapTouch();
     Ui::begin();                                                        // loading screen on the next frame
+    if (deadShown) DeadBatteryScreen::close();
     esp_lv_adapter_unlock();
   } else {
     ESP_LOGE(TAG, "couldn't take the LVGL lock");

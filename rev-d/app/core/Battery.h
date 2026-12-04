@@ -16,12 +16,13 @@
 //    time left    learned from how fast the percent actually falls, separately for
 //                 normal use and Low Power Mode, starting from a guess at the draw.
 // ============================================================================
+#include "Config.h"
 #include "Device.h"
 #include <stdint.h>
 
 // What the device keeps about its battery across restarts (saved as a small file).
 struct BatteryMemory {
-  static constexpr uint32_t MAGIC = 0xBA770002;
+  static constexpr uint32_t MAGIC = 0xBA770003;
   uint32_t magic            = MAGIC;
   float    drainedPercent   = 0;          // every percent used on battery, added up
   float    minPerPercent[2] = {0, 0};     // learned drain: [normal, Low Power Mode]; 0 = not yet
@@ -29,6 +30,7 @@ struct BatteryMemory {
   uint8_t  lowPower         = 0;
   uint8_t  lowPowerAuto     = 0;          // turned on because the battery got low
   uint8_t  pad[2]           = {0, 0};
+  float    chargeMinPerPercent = 0;       // learned charge speed below 80%; 0 = not yet
 };
 
 class BatteryEstimator {
@@ -47,8 +49,14 @@ class BatteryEstimator {
   void userSetLowPower(bool on);           // someone flipped it in Settings: don't fight them
 
   static int   percentFor(float restingVolts);
+  // At power-on, before anything big is running: is there enough to start? (no battery or
+  // no reading: yes, it's running on USB)
+  static bool  tooLowToStart(float volts) { return volts >= 2.5f && volts < START_MIN_VOLTS; }
+  // A charger was plugged in since `before` (its push on the cell), or the cell recovered
+  static bool  canStartNow(float before, float now) { return now >= START_RESUME_VOLTS || now - before >= 0.06f; }
   static float defaultMinPerPercent(bool lowPower);
   static float loadSagVolts(bool lowPower);   // how far below resting the cell reads while it powers us
+  float chargeMinPerPercent() const;       // learned, or the first guess from Config.h
 
  private:
   static constexpr int HISTORY = 31;       // one filtered sample per 10 s: 5 minutes
@@ -69,6 +77,9 @@ class BatteryEstimator {
   uint32_t       anchorMs_    = 0;          // drain-rate measurement: start time...
   int            anchorPct_   = -1;         // ...and percent
   bool           anchorLow_   = false;      // ...and mode
+  uint32_t       chargeSince_ = 0;          // when this charge was seen to start...
+  int            chargeFromPct_ = -1;       // ...and the percent it started from
+  uint32_t       cvSince_ = 0;              // when the charger went to topping up (constant voltage); 0 = not yet
   uint32_t       unsavedMs_   = 0;          // battery time under a second, carried over
   uint32_t       savedSec_    = 0;          // secondsOnBattery at the last save
   bool           autoArmed_   = true;

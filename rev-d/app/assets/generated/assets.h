@@ -33,6 +33,15 @@ extern lv_image_dsc_t img_ic_battery;   /* 41x41 a8, Figma 1025:235 */
 extern lv_image_dsc_t img_ic_chevron;   /* 20x12 a8, Figma 1033:25 */
 extern lv_image_dsc_t img_ic_arrow;   /* 41x35 a8, Figma 1025:208 */
 extern lv_image_dsc_t img_ic_check;   /* 19x29 a8, Figma 1037:410 */
+extern lv_image_dsc_t img_ic_battery_t;   /* 40x40 a8, Figma tabler battery */
+extern lv_image_dsc_t img_ic_bolt;   /* 18x18 a8, Figma tabler bolt */
+extern lv_image_dsc_t img_ic_bolt_halo;   /* 18x18 a8, Figma tabler bolt */
+extern lv_image_dsc_t img_ic_row_battery;   /* 30x30 a8, Figma tabler battery */
+extern lv_image_dsc_t img_ic_row_wifi;   /* 30x30 a8, Figma tabler wifi */
+extern lv_image_dsc_t img_ic_row_bluetooth;   /* 30x30 a8, Figma tabler bluetooth */
+extern lv_image_dsc_t img_ic_row_cloud;   /* 30x30 a8, Figma tabler cloud */
+extern lv_image_dsc_t img_ic_battery_big;   /* 220x220 a8, Figma tabler battery */
+extern lv_image_dsc_t img_ic_bolt_big;   /* 96x96 a8, Figma tabler bolt */
 #ifdef __cplusplus
 }
 #endif
