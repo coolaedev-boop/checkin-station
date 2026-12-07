@@ -1,0 +1,9 @@
+{% comment %}Create a web template named Station Configuration. Values below are site settings, NOT secrets.
+Page access: Equipment Viewers and Equipment Editors only. Flow role assignments enforce access separately.
+{% endcomment %}
+<div id="station-config" hidden
+ data-viewer-flow="{{ settings['Station/ViewerFlowId'] | escape }}"
+ data-editor-flow="{{ settings['Station/EditorFlowId'] | escape }}"
+ data-workbook-url="{{ settings['Station/WorkbookUrl'] | escape }}"
+ data-email="{{ user.emailaddress1 | escape }}"
+ data-can-edit="{% if user.roles contains 'Equipment Editors' %}true{% else %}false{% endif %}"></div>

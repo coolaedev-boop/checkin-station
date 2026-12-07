@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Station device ingress request",
+  "type": "object",
+  "required": [
+    "type",
+    "token",
+    "device"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "snapshot",
+        "event",
+        "metrics",
+        "project",
+        "image"
+      ]
+    },
+    "token": {
+      "type": "string",
+      "minLength": 32
+    },
+    "device": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "requestId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{8,160}$"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "checkout",
+        "checkin"
+      ]
+    },
+    "barcode": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "class": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "person": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "project": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "ts": {
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "by": {
+      "type": "string",
+      "maxLength": 80
+    }
+  },
+  "additionalProperties": true
+}

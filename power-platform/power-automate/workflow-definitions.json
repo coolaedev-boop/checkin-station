@@ -1,0 +1,304 @@
+{
+  "format": "workflow-definition-skeletons-v1",
+  "readThisFirst": [
+    "These are Logic Apps workflow-definition skeletons for the four flows, in the shape Power Automate stores inside a solution (Workflows/*.json -> properties.definition).",
+    "They are NOT an importable solution: a solution export also carries tenant-bound connection references, workflow GUIDs, drive/file/script IDs and site registrations that only exist after the resources are created. Nothing here was exported from a tenant.",
+    "Use them as the exact wiring reference while building each flow in the designer (SETUP.md), or to compare against 'Peek code' on each action. Every value written as <UPPER_CASE> must come from your environment.",
+    "Trigger and response 'kind' values and the manual-trigger input keys (text, text_1, text_2) are what the designer generates for these triggers; confirm them with Peek code in your tenant, because Microsoft can change generated names.",
+    "No secret, signed URL or token belongs in this file or in any copy of it that is committed."
+  ],
+  "placeholders": {
+    "<EXECUTOR_WORKFLOW_ID>": "Dataverse workflow ID of Station Workbook Executor (filled in by the 'Run a Child Flow' picker)",
+    "<DRIVE_ID>": "document library / OneDrive drive chosen in the Run script action",
+    "<FILE_ID>": "Equipment Station.xlsx chosen in the Run script action",
+    "<SCRIPT_ID>": "the saved StationWorkbook script chosen in the Run script action",
+    "<SHAREPOINT_SITE_URL>": "site that holds the owner-only ExecutorGuard list",
+    "<GUARD_LIST_ID>": "ExecutorGuard list",
+    "<GUARD_ITEM_ID>": "numeric ID of the single guard item",
+    "<STATION_DEVICE_ID>": "the station's device ID, typed as a constant in the flow",
+    "station_DeviceToken": "environment variable of type Secret (Azure Key Vault backed) or another protected store readable only by flow owners"
+  },
+  "flows": {
+    "Station Workbook Executor": {
+      "purpose": "The ONLY flow that touches Excel. Every viewer, editor, device and maintenance request passes through it, one at a time.",
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "parameters": {
+          "$connections": { "defaultValue": {}, "type": "Object" },
+          "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+        },
+        "triggers": {
+          "manual": {
+            "type": "Request",
+            "kind": "Button",
+            "runtimeConfiguration": { "concurrency": { "runs": 1 } },
+            "inputs": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": { "title": "request", "type": "string", "x-ms-dynamically-added": true, "x-ms-content-hint": "TEXT" },
+                  "text_1": { "title": "role", "type": "string", "x-ms-dynamically-added": true, "x-ms-content-hint": "TEXT" },
+                  "text_2": { "title": "actor", "type": "string", "x-ms-dynamically-added": true, "x-ms-content-hint": "TEXT" }
+                },
+                "required": ["text", "text_1", "text_2"]
+              }
+            }
+          }
+        },
+        "actions": {
+          "Get_guard": {
+            "type": "OpenApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": { "connectionName": "shared_sharepointonline", "operationId": "GetItem", "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline" },
+              "parameters": { "dataset": "<SHAREPOINT_SITE_URL>", "table": "<GUARD_LIST_ID>", "id": "<GUARD_ITEM_ID>" },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "Require_ready": {
+            "type": "If",
+            "runAfter": { "Get_guard": ["Succeeded"] },
+            "expression": { "equals": ["@body('Get_guard')?['State']", "Ready"] },
+            "actions": {},
+            "else": {
+              "actions": {
+                "Stop_while_locked": {
+                  "type": "Terminate",
+                  "inputs": { "runStatus": "Failed", "runError": { "code": "ExecutorLocked", "message": "Executor locked; confirm the prior script has stopped before resetting the guard." } }
+                }
+              }
+            }
+          },
+          "Acquire_guard": {
+            "type": "OpenApiConnection",
+            "runAfter": { "Require_ready": ["Succeeded"] },
+            "inputs": {
+              "host": { "connectionName": "shared_sharepointonline", "operationId": "PatchItem", "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline" },
+              "parameters": { "dataset": "<SHAREPOINT_SITE_URL>", "table": "<GUARD_LIST_ID>", "id": "<GUARD_ITEM_ID>", "item/State": "Busy" },
+              "retryPolicy": { "type": "none" },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "Throttle": {
+            "type": "Wait",
+            "runAfter": { "Acquire_guard": ["Succeeded"] },
+            "inputs": { "interval": { "count": 4, "unit": "Second" } }
+          },
+          "Run_script": {
+            "type": "OpenApiConnection",
+            "runAfter": { "Throttle": ["Succeeded"] },
+            "inputs": {
+              "host": { "connectionName": "shared_excelonlinebusiness", "operationId": "RunScriptProd", "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness" },
+              "parameters": {
+                "source": "me",
+                "drive": "<DRIVE_ID>",
+                "file": "<FILE_ID>",
+                "scriptId": "<SCRIPT_ID>",
+                "ScriptParameters/requestJson": "@triggerBody()['text']",
+                "ScriptParameters/role": "@triggerBody()['text_1']",
+                "ScriptParameters/actor": "@triggerBody()['text_2']"
+              },
+              "retryPolicy": { "type": "none" },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "Release_guard": {
+            "type": "OpenApiConnection",
+            "runAfter": { "Run_script": ["Succeeded"] },
+            "inputs": {
+              "host": { "connectionName": "shared_sharepointonline", "operationId": "PatchItem", "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline" },
+              "parameters": { "dataset": "<SHAREPOINT_SITE_URL>", "table": "<GUARD_LIST_ID>", "id": "<GUARD_ITEM_ID>", "item/State": "Ready" },
+              "authentication": "@parameters('$authentication')"
+            }
+          },
+          "Return_result": {
+            "type": "Response",
+            "kind": "PowerApp",
+            "runAfter": { "Release_guard": ["Succeeded"] },
+            "operationOptions": "Asynchronous",
+            "inputs": {
+              "statusCode": 200,
+              "body": { "result": "@{body('Run_script')?['result']}" },
+              "schema": { "type": "object", "properties": { "result": { "title": "result", "type": "string", "x-ms-dynamically-added": true } } }
+            }
+          }
+        }
+      },
+      "invariants": [
+        "Trigger concurrency is exactly 1 and there is exactly one executor: this is the workbook lock for all roles.",
+        "Run_script retry policy is none. Release_guard runs only after Run_script succeeded; there is no failure or finally branch that sets Ready.",
+        "The role and actor inputs are trusted, so this flow is never registered with Power Pages and never given an HTTP trigger."
+      ]
+    },
+    "Station Viewer": {
+      "purpose": "Power Pages entry for read-only calls. Registered with Equipment Viewers and Equipment Editors.",
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "triggers": {
+          "manual": {
+            "type": "Request",
+            "kind": "PowerPages",
+            "inputs": {
+              "schema": {
+                "type": "object",
+                "properties": { "text": { "title": "request", "type": "string", "x-ms-dynamically-added": true, "x-ms-content-hint": "TEXT" } },
+                "required": ["text"]
+              }
+            }
+          }
+        },
+        "actions": {
+          "Run_executor": {
+            "type": "Workflow",
+            "runAfter": {},
+            "inputs": {
+              "host": { "workflowReferenceName": "<EXECUTOR_WORKFLOW_ID>" },
+              "body": { "text": "@triggerBody()['text']", "text_1": "viewer", "text_2": "Power Pages viewer" }
+            }
+          },
+          "Return_to_Power_Pages": {
+            "type": "Response",
+            "kind": "PowerPages",
+            "runAfter": { "Run_executor": ["Succeeded"] },
+            "inputs": {
+              "statusCode": 200,
+              "body": { "result": "@{body('Run_executor')?['result']}" },
+              "schema": { "type": "object", "properties": { "result": { "title": "result", "type": "string", "x-ms-dynamically-added": true } } }
+            }
+          }
+        }
+      },
+      "invariants": ["role is the literal viewer; nothing from the browser request selects the role or actor."]
+    },
+    "Station Editor": {
+      "purpose": "Power Pages entry for editor calls. Registered with Equipment Editors ONLY.",
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "triggers": {
+          "manual": {
+            "type": "Request",
+            "kind": "PowerPages",
+            "inputs": {
+              "schema": {
+                "type": "object",
+                "properties": { "text": { "title": "request", "type": "string", "x-ms-dynamically-added": true, "x-ms-content-hint": "TEXT" } },
+                "required": ["text"]
+              }
+            }
+          }
+        },
+        "actions": {
+          "Run_executor": {
+            "type": "Workflow",
+            "runAfter": {},
+            "inputs": {
+              "host": { "workflowReferenceName": "<EXECUTOR_WORKFLOW_ID>" },
+              "body": { "text": "@triggerBody()['text']", "text_1": "editor", "text_2": "Power Pages editor" }
+            }
+          },
+          "Return_to_Power_Pages": {
+            "type": "Response",
+            "kind": "PowerPages",
+            "runAfter": { "Run_executor": ["Succeeded"] },
+            "inputs": {
+              "statusCode": 200,
+              "body": { "result": "@{body('Run_executor')?['result']}" },
+              "schema": { "type": "object", "properties": { "result": { "title": "result", "type": "string", "x-ms-dynamically-added": true } } }
+            }
+          }
+        }
+      },
+      "invariants": ["role is the literal editor. The web-role registration of THIS flow is the editor authorization; the page's hidden buttons are not."]
+    },
+    "Station Device": {
+      "purpose": "HTTP ingress for the ESP32. Authenticates, strips the token, and calls the same executor as role station.",
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "parameters": {
+          "station_DeviceToken": { "type": "SecureString", "metadata": { "note": "bind to a Secret environment variable; never a plain default value" } }
+        },
+        "triggers": {
+          "manual": {
+            "type": "Request",
+            "kind": "Http",
+            "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+            "inputs": {
+              "method": "POST",
+              "triggerAuthenticationType": "All",
+              "schema": { "$comment": "paste request.schema.json here" }
+            }
+          }
+        },
+        "actions": {
+          "Is_this_station": {
+            "type": "If",
+            "runAfter": {},
+            "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } },
+            "expression": {
+              "and": [
+                { "equals": ["@triggerBody()?['token']", "@parameters('station_DeviceToken')"] },
+                { "equals": ["@triggerBody()?['device']", "<STATION_DEVICE_ID>"] }
+              ]
+            },
+            "actions": {
+              "Run_executor": {
+                "type": "Workflow",
+                "runAfter": {},
+                "inputs": {
+                  "host": { "workflowReferenceName": "<EXECUTOR_WORKFLOW_ID>" },
+                  "body": { "text": "@{string(removeProperty(triggerBody(), 'token'))}", "text_1": "station", "text_2": "<STATION_DEVICE_ID>" }
+                }
+              },
+              "Is_workbook_full": {
+                "type": "If",
+                "runAfter": { "Run_executor": ["Succeeded"] },
+                "expression": { "equals": ["@json(body('Run_executor')?['result'])?['code']", "capacity"] },
+                "actions": {
+                  "Respond_try_later": {
+                    "type": "Response",
+                    "kind": "Http",
+                    "inputs": { "statusCode": 503, "headers": { "Content-Type": "application/json" }, "body": { "ok": false, "error": "Workbook is full; an administrator must archive data", "code": "capacity" } }
+                  }
+                },
+                "else": {
+                  "actions": {
+                    "Respond_with_result": {
+                      "type": "Response",
+                      "kind": "Http",
+                      "inputs": { "statusCode": 200, "headers": { "Content-Type": "application/json" }, "body": "@json(body('Run_executor')?['result'])" }
+                    }
+                  }
+                }
+              },
+              "Respond_unavailable": {
+                "type": "Response",
+                "kind": "Http",
+                "runAfter": { "Run_executor": ["Failed", "TimedOut", "Skipped"] },
+                "inputs": { "statusCode": 503, "headers": { "Content-Type": "application/json" }, "body": { "ok": false, "error": "Service temporarily unavailable", "code": "retry" } }
+              }
+            },
+            "else": {
+              "actions": {
+                "Respond_forbidden": {
+                  "type": "Response",
+                  "kind": "Http",
+                  "inputs": { "statusCode": 403, "headers": { "Content-Type": "application/json" }, "body": { "ok": false, "error": "forbidden" } }
+                }
+              }
+            }
+          }
+        }
+      },
+      "invariants": [
+        "The token is compared and removed here; the executor and the workbook never see it.",
+        "actor is the configured device ID constant, not the value the device sent.",
+        "There is no 202/early response: 200 is sent only with the executor's completed result, so {ok:true} for an event means the workbook committed it.",
+        "Executor failure, timeout or a full workbook answers 503 so the station keeps the scan and retries with the same requestId. Only a request the script itself refuses for good ({ok:false} with HTTP 200) is dropped by the firmware."
+      ]
+    }
+  }
+}

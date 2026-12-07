@@ -1,0 +1,209 @@
+{
+  "format": "assembly-blueprint-v1-not-a-solution-export",
+  "solution": "Equipment Station",
+  "connectionReferences": [
+    "Excel Online (Business), workbook-owner connection",
+    "SharePoint, owner-only ExecutorGuard list"
+  ],
+  "environmentValues": [
+    "Workbook location/drive/file",
+    "Office Script ID",
+    "Station device ID",
+    "Device token (protected)",
+    "Workbook URL",
+    "ExecutorGuard SharePoint list, single item ID"
+  ],
+  "flows": [
+    {
+      "name": "Station Workbook Executor",
+      "trigger": "Manually trigger a flow",
+      "inputs": {
+        "request": "Text",
+        "role": "Text",
+        "actor": "Text"
+      },
+      "triggerConcurrency": 1,
+      "actions": [
+        {
+          "name": "Get_guard",
+          "connector": "SharePoint",
+          "action": "Get item",
+          "list": "ExecutorGuard",
+          "item": "configured singleton item ID"
+        },
+        {
+          "name": "Require_ready",
+          "action": "Condition",
+          "expression": "equals(body('Get_guard')?['State'], 'Ready')",
+          "ifFalse": {
+            "action": "Terminate",
+            "status": "Failed",
+            "message": "Executor locked; confirm prior script has stopped before resetting guard."
+          }
+        },
+        {
+          "name": "Acquire_guard",
+          "connector": "SharePoint",
+          "action": "Update item",
+          "list": "ExecutorGuard",
+          "fields": {
+            "State": "Busy"
+          },
+          "retryPolicy": "None"
+        },
+        {
+          "name": "Throttle",
+          "connector": "Schedule",
+          "action": "Delay",
+          "count": 4,
+          "unit": "Second"
+        },
+        {
+          "name": "Run_script",
+          "connector": "Excel Online (Business)",
+          "action": "Run script",
+          "script": "StationWorkbook",
+          "parameters": {
+            "requestJson": "request trigger input",
+            "role": "role trigger input",
+            "actor": "actor trigger input"
+          },
+          "retryPolicy": "None"
+        },
+        {
+          "name": "Release_guard",
+          "connector": "SharePoint",
+          "action": "Update item",
+          "list": "ExecutorGuard",
+          "fields": {
+            "State": "Ready"
+          },
+          "runAfter": "Run_script succeeded ONLY"
+        },
+        {
+          "name": "Return_result",
+          "action": "Respond to a Power App or flow",
+          "outputs": {
+            "result": {
+              "type": "Text",
+              "expression": "body('Run_script')?['result']"
+            }
+          },
+          "operationOptions": "Asynchronous"
+        }
+      ],
+      "constraints": [
+        "Only owner/service account can run or share this child flow.",
+        "Use embedded Excel connection, never run-only user's connection.",
+        "Do not register this executor with Power Pages or expose a device URL.",
+        "All four entry paths including maintenance must use this SAME executor.",
+        "Read/acquire guard inside the same concurrency-1 executor; guard list is owner-only.",
+        "If Run_script fails or times out, leave guard Busy. Never clear it in a finally/run-after-failure path.",
+        "If the guard is Busy, terminate BEFORE any Excel action. Manual recovery resets it only after the old script has stopped.",
+        "Microsoft rejects trigger concurrency with a synchronous Response. Set the child Response operationOptions to Asynchronous. Parent entry flows must use native Run a Child Flow and return only its completed result; verify this behavior with a live parent/child test."
+      ]
+    },
+    {
+      "name": "Station Viewer",
+      "trigger": "When Power Pages calls a flow",
+      "inputs": {
+        "request": "Text"
+      },
+      "siteWebRoles": [
+        "Equipment Viewers",
+        "Equipment Editors"
+      ],
+      "child": "Station Workbook Executor",
+      "childInputs": {
+        "request": "request trigger input",
+        "role": "viewer",
+        "actor": "Power Pages viewer"
+      },
+      "response": {
+        "action": "Return value(s) to Power Pages",
+        "result": "Text: child result output"
+      }
+    },
+    {
+      "name": "Station Editor",
+      "trigger": "When Power Pages calls a flow",
+      "inputs": {
+        "request": "Text"
+      },
+      "siteWebRoles": [
+        "Equipment Editors"
+      ],
+      "child": "Station Workbook Executor",
+      "childInputs": {
+        "request": "request trigger input",
+        "role": "editor",
+        "actor": "Power Pages editor"
+      },
+      "response": {
+        "action": "Return value(s) to Power Pages",
+        "result": "Text: child result output"
+      }
+    },
+    {
+      "name": "Station Device",
+      "trigger": "When an HTTP request is received",
+      "method": "POST",
+      "authentication": "Anyone (signed URL), plus explicit token and device allowlist condition below",
+      "schema": "request.schema.json",
+      "condition": "and(equals(triggerBody()?['token'], <protected device token>), equals(triggerBody()?['device'], <configured station ID>))",
+      "ifFalse": {
+        "statusCode": 403,
+        "body": {
+          "ok": false,
+          "error": "forbidden"
+        }
+      },
+      "ifTrue": {
+        "child": "Station Workbook Executor",
+        "childInputs": {
+          "request": "string(removeProperty(triggerBody(), 'token'))",
+          "role": "station",
+          "actor": "configured station ID constant"
+        },
+        "response": {
+          "statusCode": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "json(<child result output>)"
+        }
+      },
+      "onChildFailureOrTimeout": {
+        "statusCode": 503,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "ok": false,
+          "error": "Service temporarily unavailable",
+          "code": "retry"
+        }
+      },
+      "constraints": [
+        "No early 202 response: acknowledge only AFTER executor commits.",
+        "Secure inputs/outputs on HTTP trigger, token condition, and configuration action.",
+        "Never put signed URL or token in Power Pages.",
+        "Use a new device token, not any Google token.",
+        "A full workbook answers 503, not 200: the firmware drops a scan on {ok:false} with HTTP 200 but keeps and retries it on 5xx."
+      ],
+      "onCapacityResult": {
+        "when": "json(<child result output>)?['code'] equals 'capacity'",
+        "statusCode": 503,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "ok": false,
+          "error": "Workbook is full; an administrator must archive data",
+          "code": "capacity"
+        }
+      }
+    }
+  ],
+  "workflowDefinitionSkeletons": "workflow-definitions.json (same wiring as Logic Apps workflow-definition JSON, with placeholders)"
+}

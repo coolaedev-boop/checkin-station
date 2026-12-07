@@ -1,0 +1,127 @@
+{
+  "setup": {
+    "requestJson": "{\"method\":\"setup\"}",
+    "role": "maintenance",
+    "actor": "workbook owner"
+  },
+  "reconcile": {
+    "requestJson": "{\"method\":\"reconcile\",\"requestId\":\"reconcile-20261112-001\"}",
+    "role": "maintenance",
+    "actor": "workbook owner"
+  },
+  "portalRead": {
+    "method": "getDashboard",
+    "args": []
+  },
+  "portalEdit": {
+    "method": "saveRecord",
+    "requestId": "example-create-001",
+    "args": [
+      "items",
+      null,
+      null,
+      {
+        "barcode": "00123",
+        "name": "Camera",
+        "description": "Battery and strap",
+        "notes": ""
+      },
+      null,
+      ""
+    ]
+  },
+  "deviceSnapshot": {
+    "type": "snapshot",
+    "device": "REPLACE_DEVICE_ID",
+    "token": "REPLACE_WITH_NEW_DEVICE_SECRET"
+  },
+  "deviceEvent": {
+    "type": "event",
+    "requestId": "example-device-event-001",
+    "device": "REPLACE_DEVICE_ID",
+    "token": "REPLACE_WITH_NEW_DEVICE_SECRET",
+    "action": "checkout",
+    "barcode": "00123",
+    "class": "AVTF1",
+    "person": "Test student",
+    "project": "Test project"
+  },
+  "deviceMetrics": {
+    "type": "metrics",
+    "requestId": "example-device-metrics-001",
+    "device": "REPLACE_DEVICE_ID",
+    "token": "REPLACE_WITH_NEW_DEVICE_SECRET",
+    "heap_free": 200000,
+    "pending": 0
+  },
+  "deviceProject": {
+    "type": "project",
+    "requestId": "example-device-project-001",
+    "device": "REPLACE_DEVICE_ID",
+    "token": "REPLACE_WITH_NEW_DEVICE_SECRET",
+    "name": "Short film",
+    "class": "AVTF1",
+    "by": "Test student"
+  },
+  "responses": {
+    "snapshot": {
+      "ok": true,
+      "dataVer": 12,
+      "roster": [
+        {
+          "class": "AVTF1",
+          "people": [
+            "Test student"
+          ]
+        }
+      ],
+      "projects": [
+        "Test project"
+      ],
+      "projectInfo": [
+        {
+          "name": "Test project",
+          "class": "AVTF1"
+        }
+      ],
+      "items": [
+        {
+          "barcode": "00123",
+          "name": "Camera",
+          "out": false,
+          "holder": "",
+          "desc": "Battery and strap",
+          "img": ""
+        }
+      ]
+    },
+    "event": {
+      "ok": true
+    },
+    "project": {
+      "ok": true
+    },
+    "metrics": {
+      "ok": true,
+      "dataVer": 12,
+      "fw": null
+    },
+    "portalFlowReturn": {
+      "result": "{\"ok\":true,\"totalItems\":1,\"out\":[],\"recent\":[],\"logCount\":0,\"station\":null}"
+    },
+    "editorRejection": {
+      "ok": false,
+      "error": "Someone else changed this item after you opened it.",
+      "code": "conflict"
+    },
+    "deviceForbidden_HTTP403": {
+      "ok": false,
+      "error": "forbidden"
+    },
+    "deviceRetry_HTTP503": {
+      "ok": false,
+      "error": "Service temporarily unavailable",
+      "code": "retry"
+    }
+  }
+}
