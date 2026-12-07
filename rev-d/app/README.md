@@ -2,7 +2,7 @@
 
 **B.E.S.T. = Barcode Equipment Station Tracker.** (It was called B.E.S.S., Barcode Equipment Scanner System, until December 2026. The `bess` folder names, the `AVTF BESS OS.fig` file name and the `AVTF BESS OS` mentions in the asset pipeline are the old name and were left alone so builds and paths keep working.)
 
-The equipment check-in/out app for the Rev D handheld (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, 1280 × 720), rebuilt from the Figma file in [`design/AVTF BESS OS.fig`](../design/AVTF%20BESS%20OS.fig). It does the same job as the ESP32-S3 station in the repository root and talks to the same Google Apps Script backend (`apps-script/station/Code.gs`).
+The equipment check-in/out app for the Rev D handheld (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, 1280 × 720), rebuilt from the Figma file in [`design/AVTF BESS OS.fig`](../design/AVTF%20BESS%20OS.fig). It does the same job as the ESP32-S3 station in the repository root and talks to the same backends (see [Backend](#backend)).
 
 | Folder | What's in it |
 |---|---|
@@ -13,6 +13,15 @@ The equipment check-in/out app for the Rev D handheld (Waveshare ESP32-P4-WIFI6-
 | `assets/generated/` | Baked images and Lexend fonts made by `tools/figma/build.sh`. Don't edit them by hand |
 
 The firmware (`firmware/bess`) and the Mac simulator (`simulator/bess`) each implement `services/` and compile the same `core/` and `ui/`.
+
+## Backend
+
+The station talks to one of two backends, picked in the git-ignored `config/secrets.local.h`:
+
+- **Microsoft** (`power-platform/`), when `POWER_AUTOMATE_URL` and `POWER_AUTOMATE_DEVICE_TOKEN` are set. It talks to the *Station Device* Power Automate flow, which runs the Office Script in the Excel workbook. Every request is a JSON POST with the token and the station's ID (`snapshot`, `event`, `project`, `metrics` and `image`). The flow accepts each station's token only with that station's ID: this one is `80F1B2D5F47A` and the S3 is `F8C3DBA172E0`. TLS uses the IDF certificate bundle (DigiCert Global Root G2).
+- **Google** (`apps-script/station/Code.gs`) otherwise, at `SCRIPT_URL` with `API_TOKEN`.
+
+On Microsoft every call goes through Excel's *Run script*, which takes 15 to 35 s and counts against 1,600 calls a day shared with the dashboard. So the station pushes telemetry every 5 minutes instead of every minute, and it catches up on photos one at a time between events, without pulling the item list again. Settings and the status panel say "Excel" or "Sheets" to match. A 403 shows as "station not allowed (token or ID)".
 
 ## Screens
 

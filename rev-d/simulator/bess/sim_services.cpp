@@ -4,6 +4,7 @@
 #include "CameraFeed.h"
 #include "CameraView.h"
 #include "Cloud.h"
+#include "Config.h"
 #include "Device.h"
 #include "Network.h"
 #include "Photos.h"
@@ -130,6 +131,7 @@ void Cloud::createProject(const std::string& name, const std::string& cls, const
 void        Cloud::requestSync() {}
 CloudStatus Cloud::status() { return {true, -49, 200, CloudLink::Ok, 0, 75, 0}; }
 const char* Cloud::linkText(CloudLink) { return "OK"; }
+const char* Cloud::backendName() { return USE_POWER_AUTOMATE ? "Excel" : "Sheets"; }
 
 // ---- Network ------------------------------------------------------------------------------
 void Network::begin() {}

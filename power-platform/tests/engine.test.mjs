@@ -156,3 +156,13 @@ test('station project endpoint, no-op edits, archive rules and category cleanup'
   assert.equal(c.run('saveCategories',[[{code:'A-B',label:'x'}]]).ok,false);
   assert.match(c.state.Changes.find(r=>r.Action==='create'&&r.Table==='items').Details,/Barcode: "00123"/);
 });
+test('Rev D metrics keep the battery and parts columns; an S3 row leaves them out',()=>{
+  const c=client();
+  c.run('metrics',[],'station',{requestId:'metrics-revd-0001',device:'80F1B2D5F47A',heap_free:1,battery:62,battery_v:3.912,battery_state:'On battery',low_power:false,camera:'none',orientation:'Portrait',token:'NEVER_PERSIST',junk:'x'});
+  c.run('metrics',[],'station',{requestId:'metrics-s3-0001',device:'F8C3DBA172E0',heap_free:2});
+  const [revd,s3]=c.state.Metrics;
+  assert.equal(revd.battery,62);assert.equal(revd.battery_v,3.912);assert.equal(revd.battery_state,'On battery');
+  assert.equal(revd.low_power,false);assert.equal(revd.orientation,'Portrait');
+  assert.equal('junk' in revd,false);assert.equal('token' in revd,false);
+  assert.equal('battery' in s3,false);
+});

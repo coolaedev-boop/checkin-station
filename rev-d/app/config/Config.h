@@ -12,11 +12,24 @@
 #include "secrets.example.h"
 #endif
 
+// Backend. With POWER_AUTOMATE_URL set (secrets.local.h), the station talks to the Microsoft
+// version (power-platform/: the "Station Device" flow in front of the Excel workbook); without
+// it, to Google Apps Script at SCRIPT_URL.
+#ifndef POWER_AUTOMATE_URL
+#define POWER_AUTOMATE_URL ""
+#endif
+#ifndef POWER_AUTOMATE_DEVICE_TOKEN
+#define POWER_AUTOMATE_DEVICE_TOKEN ""
+#endif
+constexpr bool USE_POWER_AUTOMATE = sizeof(POWER_AUTOMATE_URL) > 1;
+
 #define BESS_VERSION "v2026.2"
 
 // ---- Timing -----------------------------------------------------------------------
 constexpr uint32_t SYNC_INTERVAL_MS      = 5 * 60 * 1000;  // pull roster + items from Sheets
-constexpr uint32_t METRICS_INTERVAL_MS   = 60 * 1000;      // push chip health to Sheets
+// Every Excel call costs one of Microsoft's 1,600 "Run script" calls a day (shared with the
+// dashboard and other stations) and takes 15-35 s, so the Microsoft backend gets fewer.
+constexpr uint32_t METRICS_INTERVAL_MS   = USE_POWER_AUTOMATE ? 5 * 60 * 1000 : 60 * 1000;   // push chip health
 constexpr uint32_t UPLOAD_RETRY_MS       = 5 * 1000;
 constexpr uint32_t CONFIG_ERROR_RETRY_MS = 60 * 1000;      // setup problems (wrong token, not public)
 constexpr uint32_t WIFI_RETRY_MS         = 10 * 1000;
@@ -27,7 +40,7 @@ constexpr uint32_t SESSION_IDLE_MS       = 3 * 60 * 1000;  // sign out after thi
 constexpr uint32_t SCREEN_DIM_MS         = 60 * 1000;      // dim the backlight after this long idle
 constexpr int      BACKLIGHT_DIM_PERCENT = 25;
 constexpr uint32_t LOADING_MIN_MS        = 1200;           // the loading screen shows at least this long (Figma)
-constexpr uint32_t PHOTOS_PER_SYNC       = 8;              // photo downloads per pass, so events never wait long
+constexpr uint32_t PHOTOS_PER_SYNC       = USE_POWER_AUTOMATE ? 1 : 8;   // photo downloads per pass, so events never wait long
 
 // ---- Battery (BAT_ADC on GPIO20 through the board's divider; see docs/hardware.md) ---
 // The schematic's divider is R12 200K over R15 100K (both 1%): the pin sees a third of the

@@ -125,12 +125,12 @@ void tick() {
   setTextIfChanged(g_rows[1].sub, n.ssid.empty() ? "No network set" : n.ssid.c_str());
 
   const CloudStatus c = Cloud::status();
-  if (c.link == CloudLink::NotSetUp)    snprintf(buf, sizeof(buf), "Sheets not set up");
+  if (c.link == CloudLink::NotSetUp)    snprintf(buf, sizeof(buf), "%s not set up", Cloud::backendName());
   else if (!c.wifiConnected)            snprintf(buf, sizeof(buf), "Offline");
   else if (c.link == CloudLink::Ok)     snprintf(buf, sizeof(buf), "Connected");
   else if (c.link == CloudLink::NetError || c.link == CloudLink::ServerError)
-    snprintf(buf, sizeof(buf), "Sheets: %s (HTTP %d)", Cloud::linkText(c.link), c.lastHttpCode);
-  else                                  snprintf(buf, sizeof(buf), "Sheets: %s", Cloud::linkText(c.link));
+    snprintf(buf, sizeof(buf), "%s: %s (HTTP %d)", Cloud::backendName(), Cloud::linkText(c.link), c.lastHttpCode);
+  else                                  snprintf(buf, sizeof(buf), "%s: %s", Cloud::backendName(), Cloud::linkText(c.link));
   setTextIfChanged(g_rows[2].title, buf);
   const std::string synced = c.lastSyncAgoSec == UINT32_MAX ? "never" : formatDuration(c.lastSyncAgoSec) + " ago";
   snprintf(buf, sizeof(buf), "Synced: %s   Waiting: %lu%s", synced.c_str(), (unsigned long)c.pendingEvents,

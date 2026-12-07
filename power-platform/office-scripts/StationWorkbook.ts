@@ -14,6 +14,7 @@ const HEADERS: { [table: string]: string[] } = {
   ArchiveLog: ['Archive','Timestamp','Action','Barcode','Item','Class','Person','Device','Project','RequestId'],
   _Meta: ['Key','Value'], _Receipts: ['Key','Fingerprint','Result'], _Assets: ['Hash','Part','Data']
 };
+const METRICS_EXTRA = ['battery','battery_v','battery_state','battery_health','battery_cycles','battery_min_left','battery_hours','low_power','haptics','camera','motion','orientation'];
 function obj(v: Value | undefined): Obj { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
 function arr(v: Value | undefined): Value[] { return Array.isArray(v) ? v : []; }
 function str(v: Value | undefined): string { return v === undefined || v === null ? '' : String(v).trim(); }
@@ -220,6 +221,9 @@ function dispatch(s: State, method: string, a: Value[], d: Obj, actor: string, n
   if (method === 'event') return event(s,d,actor,now);
   if (method === 'metrics') {
     const r: Obj = { Timestamp:now }; HEADERS.Metrics.slice(1).forEach(k => { const v = d[k]; r[k] = typeof v === 'number' || typeof v === 'string' ? v : ''; });
+    // Rev D extras (battery, parts, orientation), as in the Google station script. Optional columns: the
+    // workbook adds them on the first row that has them, and an S3's rows leave them blank.
+    METRICS_EXTRA.forEach(k => { const v = d[k]; if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') r[k] = v; });
     s.Metrics.push(r); s.Metrics = s.Metrics.slice(-1440); return { ok:true, dataVer:version(s), fw:null };
   }
   if (method === 'project') {

@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================================
-//  Cloud: the Google Apps Script backend (apps-script/station/Code.gs), in its own
-//  background task. Wi-Fi belongs to Network; Cloud just waits until it's up.
+//  Cloud: the backend, Google Apps Script (apps-script/station/Code.gs) or the Microsoft
+//  version (power-platform/, when POWER_AUTOMATE_URL is set), in its own background task. Wi-Fi belongs to Network; Cloud just waits until it's up.
 //
 //  - Uploads check-in/out events (queued, retried until Sheets confirms them)
 //  - Uploads projects made with Create Project on the sign-in screen
@@ -48,4 +48,5 @@ void createProject(const std::string& name, const std::string& className, const 
 void        requestSync();   // pull fresh roster + items as soon as possible
 CloudStatus status();
 const char* linkText(CloudLink link);
+const char* backendName();   // "Excel" (Microsoft) or "Sheets" (Google), for Settings and the status panel
 }  // namespace Cloud

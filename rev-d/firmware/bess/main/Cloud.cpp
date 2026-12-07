@@ -1,6 +1,9 @@
-// Google Apps Script backend (apps-script/station/Code.gs). Ported from the S3 station's
-// Cloud.cpp: same queue rules, same reply classification. New here: Create Project uploads,
-// and item photo downloads after each sync (only photos whose hash changed).
+// The station's backend: Google Apps Script (apps-script/station/Code.gs), or the Microsoft
+// version (power-platform/: the "Station Device" Power Automate flow in front of the Excel
+// workbook) when POWER_AUTOMATE_URL is set. Ported from the S3 station's Cloud.cpp: same queue
+// rules, same reply classification, same requests on Microsoft (every call is a JSON POST with
+// the token and this station's ID). New here: Create Project uploads, and item photo downloads
+// after each sync (only photos whose hash changed).
 #include "Cloud.h"
 #include "Config.h"
 #include "Camera.h"
@@ -24,14 +27,17 @@
 #include <deque>
 #include <math.h>
 #include <mutex>
+#include <set>
 #include <stdio.h>
 #include <time.h>
 
 namespace {
 constexpr char     TAG[] = "cloud";
 constexpr size_t   MAX_PENDING = 200;
-constexpr int      HTTP_TIMEOUT_MS = 15000;
+// An Excel call takes 15-35 s and can queue behind the dashboard's; the flow gives up at 120 s.
+constexpr int      HTTP_TIMEOUT_MS = USE_POWER_AUTOMATE ? 110000 : 15000;
 constexpr uint32_t SYNC_FAIL_RETRY_MS = 30000;
+constexpr uint32_t PHOTO_PASS_MS = 2000;                 // between photo catch-up passes
 constexpr uint32_t METRICS_BUSY_INTERVAL_MS = 5 * 60 * 1000;
 constexpr size_t   MAX_BODY = 4 * 1024 * 1024;           // a snapshot or one base64 photo
 
@@ -134,8 +140,10 @@ ScriptReply classifyFinal(HopResult h) {
 
 // Apps Script answers with a 302. A working deployment points it at
 // script.googleusercontent.com (the real reply); one the device can't use points at a
-// Google sign-in page.
+// Google sign-in page. The Power Automate flow answers directly (403: token or station ID
+// refused), and is only ever sent a POST to its signed URL.
 ScriptReply callScript(const char* method, const std::string& url, const std::string& body) {
+  if (USE_POWER_AUTOMATE) return classifyFinal(hop("POST", POWER_AUTOMATE_URL, body));
   HopResult first = hop(method, url, body);
   if (!isRedirect(first.code)) return classifyFinal(std::move(first));
   if (first.location.rfind("https://script.googleusercontent.com/", 0) == 0) return classifyFinal(hop("GET", first.location, ""));
@@ -155,6 +163,23 @@ void setReply(const ScriptReply& reply) {
     g_status.link = reply.link;
   }
   if (reply.link != before) ESP_LOGI(TAG, "backend: %s (HTTP %d)", Cloud::linkText(reply.link), reply.httpCode);
+}
+
+const char* backendUrl() { return USE_POWER_AUTOMATE ? POWER_AUTOMATE_URL : SCRIPT_URL; }
+const char* backendToken() { return USE_POWER_AUTOMATE ? POWER_AUTOMATE_DEVICE_TOKEN : API_TOKEN; }
+
+// A device request on Microsoft: {"type": ..., "token": ..., "device": ...} plus `extra`
+std::string deviceRequest(const char* type, const char* key = nullptr, const std::string& value = "") {
+  cJSON* d = cJSON_CreateObject();
+  cJSON_AddStringToObject(d, "type", type);
+  cJSON_AddStringToObject(d, "token", backendToken());
+  cJSON_AddStringToObject(d, "device", Telemetry::deviceId());
+  if (key) cJSON_AddStringToObject(d, key, value.c_str());
+  char* s = cJSON_PrintUnformatted(d);
+  std::string out = s ? s : "";
+  cJSON_free(s);
+  cJSON_Delete(d);
+  return out;
 }
 
 std::string newRequestId() {
@@ -214,7 +239,8 @@ enum class SyncResult : uint8_t { Applied, Deferred, Failed };
 
 SyncResult pullSnapshot() {
   const uint32_t seqBefore = g_eventSeq.load();
-  const ScriptReply reply = callScript("GET", std::string(SCRIPT_URL) + "?action=snapshot&token=" + urlEncode(API_TOKEN), "");
+  const ScriptReply reply = USE_POWER_AUTOMATE ? callScript("POST", "", deviceRequest("snapshot"))
+                                               : callScript("GET", std::string(SCRIPT_URL) + "?action=snapshot&token=" + urlEncode(API_TOKEN), "");
   setReply(reply);
   if (reply.link != CloudLink::Ok) return SyncResult::Failed;
   if (g_eventSeq.load() != seqBefore || !queueEmpty()) {   // our own event isn't in it yet
@@ -250,19 +276,23 @@ bool writeFile(const std::string& path, const void* data, size_t len) {
   return false;
 }
 
+std::set<std::string> g_photoFailed;              // failed since the last sync: tried again after the next one
+
 uint32_t syncPhotos(uint32_t budget) {
   uint32_t waiting = 0, done = 0;
   for (const auto& bh : Inventory::photoHashes()) {
     const std::string jpg = Photos::filePath(bh.first), hashFile = jpg.substr(0, jpg.size() - 4) + ".hash";
     if (readSmall(hashFile) == bh.second) continue;
-    if (done >= budget || !Network::connected()) {
+    if (done >= budget || !Network::connected() || g_photoFailed.count(bh.first)) {
       ++waiting;
       continue;
     }
     ++done;
-    const ScriptReply reply = callScript("GET", std::string(SCRIPT_URL) + "?action=image&token=" + urlEncode(API_TOKEN) +
-                                                    "&barcode=" + urlEncode(bh.first), "");
+    const ScriptReply reply = USE_POWER_AUTOMATE ? callScript("POST", "", deviceRequest("image", "barcode", bh.first))
+                                                 : callScript("GET", std::string(SCRIPT_URL) + "?action=image&token=" + urlEncode(API_TOKEN) +
+                                                                         "&barcode=" + urlEncode(bh.first), "");
     if (reply.link != CloudLink::Ok) {
+      g_photoFailed.insert(bh.first);
       ++waiting;
       continue;
     }
@@ -288,7 +318,7 @@ uint32_t syncPhotos(uint32_t budget) {
 void pushMetrics() {
   const SystemMetrics m = Telemetry::read();
   cJSON* d = cJSON_CreateObject();
-  cJSON_AddStringToObject(d, "token", API_TOKEN);
+  cJSON_AddStringToObject(d, "token", backendToken());
   cJSON_AddStringToObject(d, "type", "metrics");
   cJSON_AddStringToObject(d, "requestId", newRequestId().c_str());
   cJSON_AddStringToObject(d, "device", Telemetry::deviceId());
@@ -321,7 +351,7 @@ void pushMetrics() {
     std::lock_guard<std::mutex> lock(g_mutex);
     cJSON_AddNumberToObject(d, "pending", double(g_pending.size()));
   }
-  setReply(callScript("POST", SCRIPT_URL, print(d)));
+  setReply(callScript("POST", backendUrl(), print(d)));
 }
 
 bool elapsed(uint32_t now, uint32_t since, uint32_t waitMs) { return now - since >= waitMs; }
@@ -329,6 +359,7 @@ bool isSetupProblem(CloudLink l) { return l == CloudLink::SignInWall || l == Clo
 
 void netTask(void*) {
   uint32_t uploadFrom = 0, uploadWait = 0, syncFrom = 0, syncWait = 0, metricsFrom = 0, metricsWait = 0;
+  uint32_t photoFrom = 0, photoWait = 0, photosLeft = 0;   // photos still to fetch after the last sync
   bool timeStarted = false;
   for (;;) {
     if (!Network::connected()) {
@@ -348,7 +379,7 @@ void netTask(void*) {
     std::string body;
     const bool hasPending = uploadDue ? peekPending(body) : !queueEmpty();
     if (hasPending && uploadDue) {
-      const ScriptReply reply = callScript("POST", SCRIPT_URL, body);
+      const ScriptReply reply = callScript("POST", backendUrl(), body);
       setReply(reply);
       uploadFrom = Platform::millis();
       if (reply.link == CloudLink::Ok || reply.link == CloudLink::Rejected) {   // retrying can't fix bad data
@@ -367,9 +398,21 @@ void netTask(void*) {
       syncFrom = Platform::millis();
       if (result != SyncResult::Failed) syncWait = SYNC_INTERVAL_MS;
       else syncWait = isSetupProblem(Cloud::status().link) ? CONFIG_ERROR_RETRY_MS : SYNC_FAIL_RETRY_MS;
-      if (result == SyncResult::Applied && syncPhotos(lowPower ? 2 : PHOTOS_PER_SYNC) > 0 && !lowPower) {
-        syncWait = 5000;                         // more photos to fetch: come back soon
+      if (result == SyncResult::Applied) {
+        g_photoFailed.clear();
+        photosLeft = syncPhotos(lowPower ? 2 : PHOTOS_PER_SYNC);
+        photoFrom  = Platform::millis();
+        photoWait  = PHOTO_PASS_MS;
       }
+    }
+    // 2b) More photos to fetch: a few more per pass between events, without pulling the whole
+    //     snapshot again each time. A pass that gets nothing (photo calls failing) backs off.
+    //     Low Power Mode leaves the rest for the next sync.
+    else if (!hasPending && photosLeft && !lowPower && elapsed(now, photoFrom, photoWait)) {
+      const uint32_t before = photosLeft;
+      photosLeft = syncPhotos(PHOTOS_PER_SYNC);
+      photoFrom  = Platform::millis();
+      photoWait  = photosLeft < before ? PHOTO_PASS_MS : SYNC_FAIL_RETRY_MS;
     }
 
     // 3) Telemetry (rarer while events wait: each POST is a whole TLS handshake)
@@ -386,19 +429,20 @@ void netTask(void*) {
 }  // namespace
 
 void Cloud::begin() {
-  if (!*SCRIPT_URL) {
+  if (!*backendUrl() || (USE_POWER_AUTOMATE && !*POWER_AUTOMATE_DEVICE_TOKEN)) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_status.link = CloudLink::NotSetUp;
-    ESP_LOGW(TAG, "no SCRIPT_URL in secrets.local.h: Sheets sync is off");
+    ESP_LOGW(TAG, "no backend URL/token in secrets.local.h: sync is off");
     return;
   }
+  ESP_LOGI(TAG, "backend: %s, station %s", Cloud::backendName(), Telemetry::deviceId());
   xTaskCreatePinnedToCore(netTask, "cloud", 12288, nullptr, 2, nullptr, 0);
 }
 
 void Cloud::sendEvent(const char* action, const std::string& barcode, const std::string& cls, const std::string& person,
                       const std::string& project) {
   cJSON* d = cJSON_CreateObject();
-  cJSON_AddStringToObject(d, "token", API_TOKEN);
+  cJSON_AddStringToObject(d, "token", backendToken());
   cJSON_AddStringToObject(d, "type", "event");
   cJSON_AddStringToObject(d, "requestId", newRequestId().c_str());   // kept for every retry
   cJSON_AddStringToObject(d, "action", action);
@@ -414,7 +458,7 @@ void Cloud::sendEvent(const char* action, const std::string& barcode, const std:
 
 void Cloud::createProject(const std::string& name, const std::string& cls, const std::string& by) {
   cJSON* d = cJSON_CreateObject();
-  cJSON_AddStringToObject(d, "token", API_TOKEN);
+  cJSON_AddStringToObject(d, "token", backendToken());
   cJSON_AddStringToObject(d, "type", "project");
   cJSON_AddStringToObject(d, "requestId", newRequestId().c_str());
   cJSON_AddStringToObject(d, "name", name.c_str());
@@ -438,12 +482,14 @@ CloudStatus Cloud::status() {
   return s;
 }
 
+const char* Cloud::backendName() { return USE_POWER_AUTOMATE ? "Excel" : "Sheets"; }
+
 const char* Cloud::linkText(CloudLink link) {
   switch (link) {
     case CloudLink::Unknown:     return "not contacted yet";
     case CloudLink::Ok:          return "OK";
     case CloudLink::NetError:    return "can't connect";
-    case CloudLink::SignInWall:  return "needs public deployment";
+    case CloudLink::SignInWall:  return USE_POWER_AUTOMATE ? "station not allowed (token or ID)" : "needs public deployment";
     case CloudLink::WebPage:     return "got a web page (Wi-Fi login?)";
     case CloudLink::BadToken:    return "wrong API token";
     case CloudLink::Rejected:    return "rejected last request";

@@ -282,11 +282,11 @@ void refreshStatusPanel() {
     sheets = "Synced " + ago(c.lastSyncAgoSec);
     if (c.pendingEvents) sheets += " · " + std::to_string(c.pendingEvents) + " waiting to send";
   } else if (c.link == CloudLink::NetError || c.link == CloudLink::ServerError) {
-    sheets = std::string("Can't reach the Sheet (") + Cloud::linkText(c.link) + ", HTTP " + std::to_string(c.lastHttpCode) + ")";
+    sheets = std::string("Can't reach ") + (USE_POWER_AUTOMATE ? "Excel (" : "the Sheet (") + Cloud::linkText(c.link) + ", HTTP " + std::to_string(c.lastHttpCode) + ")";
   } else {
-    sheets = std::string("Sheet: ") + Cloud::linkText(c.link);
+    sheets = std::string(Cloud::backendName()) + ": " + Cloud::linkText(c.link);
   }
-  row(3, "Sheets", sheets, ok);
+  row(3, Cloud::backendName(), sheets, ok);
 }
 
 void openStatusPanel() {
