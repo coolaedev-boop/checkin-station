@@ -181,7 +181,7 @@ function archive(s: State, table: string, key: string, archived: boolean, actor:
 }
 // A scan is a physical fact: like the Google script, it is recorded even for an unknown or
 // archived barcode. Only a request that can never be valid is refused (the station then drops it).
-// Scans do not raise dataVer or Modified, exactly as before: the station already knows.
+// A scan refreshes the public cache version while preserving the editor revision.
 function event(s: State, d: Obj, actor: string, now: string): Obj {
   const action = str(d.action), barcode = str(d.barcode);
   if (!['checkin','checkout'].includes(action) || !barcode || barcode.length > 80) return fail('Invalid event.');
@@ -191,6 +191,7 @@ function event(s: State, d: Obj, actor: string, now: string): Obj {
   let r = s.Items.find(x => str(x.Barcode) === barcode);
   if (!r) { r = { ID:id(s,'I'), Barcode:barcode, Name:'Unknown item', Active:true }; s.Items.push(r); } // name it on the dashboard later
   r.Status = isOut ? 'Out' : 'In'; r.Holder = isOut ? person+' ('+cls+')' : ''; r.Updated = time;
+  next(s);
   s.Log.push({ Timestamp:time, Action:action, Barcode:barcode, Item:str(r.Name) || 'Unknown item', Class:cls, Person:person, Device:clean(d.device).slice(0,80) || actor, Project:clean(d.project).slice(0,80), RequestId:str(d.requestId) });
   return { ok:true };
 }
@@ -216,7 +217,20 @@ function dispatch(s: State, method: string, a: Value[], d: Obj, actor: string, n
       categories:s.Categories.map(r => ({ code:str(r.Code).toUpperCase(), label:str(r.Label) })).filter(c => c.code && c.label), barcodeSeq:seq, dataVer:version(s) };
   }
   if (method === 'getItemImage') { const b64 = image(s,str(a[0])); return b64 ? 'data:image/jpeg;base64,'+b64 : ''; }
-  if (method === 'getItemImages') { const out: Obj = {}; arr(a[0]).map(v => obj(v)).filter(x => str(x.barcode) && str(x.hash)).slice(0,40).forEach(x => { const b = str(x.barcode), jpg = image(s,b); if (jpg) out[b] = 'data:image/jpeg;base64,'+jpg; }); return out; }
+  if (method === 'getItemImages') {
+    const out: Obj = {};
+    let size = 2; // JSON braces; leave room for an optional {"result":...} envelope.
+    for (const value of arr(a[0]).filter(v => str(obj(v).barcode) && str(obj(v).hash)).slice(0,40)) {
+      const barcode = str(obj(value).barcode);
+      if (Object.keys(out).includes(barcode)) continue;
+      const jpg = image(s,barcode);
+      if (!jpg) continue;
+      const url = 'data:image/jpeg;base64,'+jpg;
+      const entrySize = JSON.stringify(barcode).length + url.length + 3 + (size > 2 ? 1 : 0);
+      if (size + entrySize <= CAPACITY - 11) { out[barcode] = url; size += entrySize; }
+    }
+    return out;
+  }
   if (method === 'image') { const jpg = image(s,str(d.barcode)); return jpg ? { ok:true, barcode:str(d.barcode), hash:str(s.Items.find(r => str(r.Barcode) === str(d.barcode))?.ImageHash), jpg } : fail('no photo','gone'); }
   if (method === 'event') return event(s,d,actor,now);
   if (method === 'metrics') {
@@ -224,7 +238,7 @@ function dispatch(s: State, method: string, a: Value[], d: Obj, actor: string, n
     // Rev D extras (battery, parts, orientation), as in the Google station script. Optional columns: the
     // workbook adds them on the first row that has them, and an S3's rows leave them blank.
     METRICS_EXTRA.forEach(k => { const v = d[k]; if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') r[k] = v; });
-    s.Metrics.push(r); s.Metrics = s.Metrics.slice(-1440); return { ok:true, dataVer:version(s), fw:null };
+    next(s); s.Metrics.push(r); s.Metrics = s.Metrics.slice(-1440); return { ok:true, dataVer:version(s), fw:null };
   }
   if (method === 'project') {
     // A project typed in on the station. Same name (any case) as an active one: nothing to do.
@@ -282,7 +296,7 @@ function dispatch(s: State, method: string, a: Value[], d: Obj, actor: string, n
       if (label.length > 40) return fail('Category names are up to 40 characters.');
       seen.add(code); rows.push({ Code:code, Label:label });
     }
-    s.Categories = rows; audit(s,actor,'categories','-','update',now,rows.map(r => str(r.Code) + ' = ' + str(r.Label)).join('; '));
+    next(s); s.Categories = rows; audit(s,actor,'categories','-','update',now,rows.map(r => str(r.Code) + ' = ' + str(r.Label)).join('; '));
     return { ok:true, categories:rows.map(r => ({ code:r.Code, label:r.Label })) };
   }
   if (method === 'startNewYear') {
@@ -315,9 +329,32 @@ function dispatch(s: State, method: string, a: Value[], d: Obj, actor: string, n
         r.Modified=stamp(s,now);
       }
     }
-    audit(s,actor,'all','','reconcile workbook',now); return {ok:true,dataVer:version(s)};
+    next(s); audit(s,actor,'all','','reconcile workbook',now); return {ok:true,dataVer:version(s)};
   }
   return fail('Unknown method.');
+}
+// Two seeded cyrb53 passes over UTF-16 code units. Receipts only need a stable equality check.
+function digest(text: string): string {
+  function pass(seed: number): string {
+    let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
+    b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
+    return (4294967296 * (b & 2097151) + (a >>> 0)).toString(16).padStart(14,'0');
+  }
+  return 'h:' + pass(0) + pass(1);
+}
+function compactReceipts(s: State): void {
+  s._Receipts.forEach(r => {
+    const old = str(r.Fingerprint);
+    if (old.startsWith('{')) r.Fingerprint = digest(old);
+  });
+}
+function withoutAssets(s: State): State {
+  const copy = {...s}; delete copy._Assets; return copy;
 }
 interface Outcome { state: State; result: Value; write: boolean; }
 function execute(original: State, request: Obj, role: string, actor: string, now: string): Outcome {
@@ -327,17 +364,22 @@ function execute(original: State, request: Obj, role: string, actor: string, now
   if (mutates && !/^[A-Za-z0-9._:-]{8,160}$/.test(requestId)) return {state:original,result:fail('A stable requestId is required.'),write:false};
   const key = role+':'+actor+':'+requestId;
   // Credentials must be stripped by ingress before Office Script. Never persist tokens.
-  const safe: Obj = {...request}; delete safe.token; delete safe.role; delete safe.actor;
+  const safe: Obj = {...request}; delete safe.token; delete safe.role; delete safe.actor; delete safe.wantCache;
   const fingerprint = JSON.stringify(safe);
   const receipt = mutates ? original._Receipts.find(r => r.Key === key) : undefined;
-  if (receipt) return {state:original,result:receipt.Fingerprint === fingerprint ? JSON.parse(str(receipt.Result)) as Value : fail('requestId was reused for different data.','conflict'),write:false};
-  const s = JSON.parse(JSON.stringify(original)) as State;
+  if (receipt) return {state:original,result:(receipt.Fingerprint === fingerprint || receipt.Fingerprint === digest(fingerprint)) ? JSON.parse(str(receipt.Result)) as Value : fail('requestId was reused for different data.','conflict'),write:false};
+  if (!mutates) return {state:original,result:dispatch(original,method,arr(request.args),safe,actor,now),write:false};
+  const originalJson = JSON.stringify(withoutAssets(original));
+  const s = JSON.parse(originalJson) as State;
+  // Photo chunks are immutable. save only appends chunks or replaces the array.
+  s._Assets = original._Assets.slice();
   const result = dispatch(s,method,arr(request.args),safe,actor,now);
   if (!mutates || obj(result).ok === false) return {state:original,result,write:false};
   // A mutation that changed nothing (already checked in, project already exists) needs no
   // workbook write and no receipt: a retry simply gets the same answer again.
-  if (JSON.stringify(s) === JSON.stringify(original)) return {state:original,result,write:false};
-  s._Receipts.push({Key:key,Fingerprint:fingerprint,Result:JSON.stringify(result),Kind:kind(method)});
+  if (JSON.stringify(withoutAssets(s)) === originalJson) return {state:original,result,write:false};
+  compactReceipts(s);
+  s._Receipts.push({Key:key,Fingerprint:digest(fingerprint),Result:JSON.stringify(result),Kind:kind(method)});
   // Receipts are bounded per kind so the workbook cannot fill up with them. The station keeps at
   // most 200 unsent scans in RAM, so 1,000 scan receipts outlive every possible retry; a browser
   // retries within one page session. A telemetry retry older than a day can repeat one sample.
@@ -345,7 +387,9 @@ function execute(original: State, request: Obj, role: string, actor: string, now
     const rows = s._Receipts.filter(r => r.Kind === k);
     if (rows.length > RECEIPT_LIMIT[k]) { const remove = new Set(rows.slice(0,rows.length-RECEIPT_LIMIT[k]).map(r => str(r.Key))); s._Receipts = s._Receipts.filter(r => !remove.has(str(r.Key))); }
   }
-  if (JSON.stringify(s).length > CAPACITY) return {state:original,result:fail('Workbook application capacity reached. Archive data before retrying.','capacity'),write:false};
+  if (s._Assets.reduce((total,r) => total + str(r.Data).length,0) > 3500000)
+    return {state:original,result:fail('Photo storage exceeds 3,500,000 characters. Remove photos before retrying.','capacity'),write:false};
+  if (JSON.stringify(withoutAssets(s)).length > CAPACITY) return {state:original,result:fail('Workbook application capacity reached. Archive data before retrying.','capacity'),write:false};
   return {state:s,result,write:true};
 }
 const CAPACITY = 1200000;
@@ -359,33 +403,130 @@ function main(workbook: ExcelScript.Workbook, requestJson: string, role: string,
   if (!actor || !['viewer','editor','station','maintenance'].includes(role)) throw new Error('Trusted role and actor required.');
   if (role === 'maintenance' && request.method === 'setup') {
     if (workbook.getWorksheet('_System')) throw new Error('Already initialized. Use reconcile, never setup again.');
-    for (const name of [...TABLES.filter(t => !t.startsWith('_')),'_System','_Journal']) {
+    for (const name of [...TABLES.filter(t => !t.startsWith('_')),'_System','_Journal','_Photos']) {
       if (workbook.getWorksheet(name)?.getUsedRange()) throw new Error('Setup requires empty reserved worksheets: '+name);
     }
     projectState(workbook,emptyState());
     sheet(workbook,'_Journal').setVisibility(ExcelScript.SheetVisibility.hidden);
-    return JSON.stringify({ok:true,message:'Workbook initialized. Add data, then run reconcile.'});
+    const result = {ok:true,message:'Workbook initialized. Add data, then run reconcile.'};
+    return JSON.stringify(request.wantCache === true ? {result:JSON.stringify(result),cache:cachePayload(emptyState())} : result);
   }
-  if (!workbook.getWorksheet('_System')) throw new Error('Run setup on an empty workbook first.');
+  const internalSheet = workbook.getWorksheet('_System');
+  if (!internalSheet) throw new Error('Run setup on an empty workbook first.');
   const journal = sheet(workbook,'_Journal');
   // READY is written only after the entire journal. Replaying is idempotent.
   if (journal.getRange('B1').getText() === 'READY') {
     const pending = JSON.parse(readChunks(journal)) as State;
+    const legacyJournal = Boolean(pending._Assets);
+    if (legacyJournal) { migratePhotos(workbook,pending); compactReceipts(pending); }
     projectState(workbook,pending);
     journal.getRange('B1').setValue('');
+    if (legacyJournal) journal.getUsedRange()?.clear(ExcelScript.ClearApplyTo.contents);
   }
-  const state = readState(workbook);
-  const outcome = execute(state,request,role,actor,new Date().toISOString());
-  const response = JSON.stringify(outcome.result);
-  if (response.length > CAPACITY) throw new Error('Response capacity exceeded. Reduce the requested image batch.');
+  const internal = JSON.parse(readChunks(internalSheet)) as State;
+  if (internal._Assets) {
+    migratePhotos(workbook,internal);
+    compactReceipts(internal);
+    writeChunks(internalSheet,JSON.stringify(internal));
+  }
+  const method = str(role === 'station' ? request.type : request.method);
+  const seed = role === 'maintenance' && method === 'cache';
+  const options = obj(arr(request.args)[0]);
+  const allPhotos = seed && options.photos === 'all';
+  const loadPhotos = allPhotos || (authorized(role,method) && ['getItemImage','getItemImages','image','saveRecord','saveItems'].includes(method));
+  const state = readState(workbook,internal,method);
+  if (loadPhotos) {
+    const hashes = new Set(state.Items.map(r => str(r.ImageHash)));
+    state._Assets = readPhotos(workbook).filter(r => hashes.has(str(r.Hash)));
+  }
+  const outcome = seed ? {state,result:{ok:true},write:false} : execute(state,request,role,actor,new Date().toISOString());
+  const wrapped = seed || request.wantCache === true;
+  // Wrapped replies carry the result as JSON text: the Executor flow hands it to its callers as
+  // their `result` string unchanged (a flow expression cannot JSON-encode a bare string result).
+  const envelope: Obj = {result:JSON.stringify(outcome.result)};
+  const photosChanged = outcome.write && loadPhotos && JSON.stringify(state._Assets) !== JSON.stringify(outcome.state._Assets);
+  if (seed || (wrapped && outcome.write)) {
+    const cache = cachePayload(outcome.state,outcome.write && method === 'metrics');
+    envelope.cache = cache;
+    if (allPhotos || photosChanged) {
+      const current = outcome.state.Items.filter(r => str(r.ImageHash));
+      const old = new Set(state.Items.map(r => str(r.ImageHash)));
+      const present = new Set(current.map(r => str(r.ImageHash)));
+      const set: Obj[] = [];
+      const photos: Obj = {set,removed:allPhotos ? [] : state.Items.map(r => str(r.ImageHash)).filter(h => h && !present.has(h))};
+      cache.photos = photos;
+      const offset = allPhotos ? Number(options.offset || 0) : 0;
+      if (!Number.isSafeInteger(offset) || offset < 0) return JSON.stringify({result:JSON.stringify(fail('Invalid photo offset.'))});
+      if (allPhotos) photos.nextOffset = null;
+      for (let i = offset; i < current.length; i++) {
+        const row = current[i], hash = str(row.ImageHash), barcode = str(row.Barcode);
+        if (!allPhotos && old.has(hash)) continue;
+        set.push({barcode,hash,jpg:image(outcome.state,barcode)});
+        if (allPhotos && JSON.stringify(envelope).length + 16 > CAPACITY) {
+          set.pop();
+          if (i === offset) return JSON.stringify({result:JSON.stringify(fail('Photo cannot fit beside the read cache.','capacity'))});
+          photos.nextOffset = i; break;
+        }
+      }
+    }
+  }
+  const response = JSON.stringify(wrapped ? envelope : outcome.result);
+  if (response.length > CAPACITY) {
+    const error = fail('Response capacity exceeded. Reduce the request size.','capacity');
+    return JSON.stringify(wrapped ? {result:JSON.stringify(error)} : error);
+  }
   if (outcome.write) {
-    writeChunks(journal,JSON.stringify(outcome.state));
+    let obsolete: Obj[] = [];
+    if (photosChanged) {
+      // Keep the committed hashes readable until READY makes the new references durable.
+      const newHashes = new Set(outcome.state._Assets.map(r => str(r.Hash)));
+      obsolete = state._Assets.filter(r => !newHashes.has(str(r.Hash)));
+      writePhotos(workbook,obsolete.concat(outcome.state._Assets));
+    }
+    writeChunks(journal,JSON.stringify(withoutAssets(outcome.state)));
     journal.getRange('B1').setValue('READY');
-    // Only tables whose rows changed are rewritten; a replay after interruption rewrites all.
     projectState(workbook,outcome.state,state);
+    if (obsolete.length) writePhotos(workbook,outcome.state._Assets);
     journal.getRange('B1').setValue('');
   }
   return response;
+}
+function cachePayload(s: State, projectedMetrics = false): Obj {
+  const dash = dashboard(s);
+  // Excel projects all rows with the same columns, including optional telemetry fields.
+  if (projectedMetrics && dash.station) {
+    const latest = obj(dash.station), station: Obj = {};
+    const keys = HEADERS.Metrics.slice();
+    s.Metrics.forEach(r => Object.keys(r).forEach(k => { if (!keys.includes(k)) keys.push(k); }));
+    keys.forEach(k => { station[k] = latest[k] ?? ''; });
+    dash.station = station;
+  }
+  return {dataVer:version(s),snapshot:JSON.stringify(snapshot(s)),dashboard:JSON.stringify(dash)};
+}
+function readPhotos(w: ExcelScript.Workbook): Obj[] {
+  // Explicit checks, no optional chaining on API calls: Excel's script runtime failed on
+  // `getUsedRange(true)?.getValues()` ("getValues is not a function"). Same pattern as readChunks.
+  const ws = w.getWorksheet('_Photos');
+  if (!ws) return [];
+  const used = ws.getRange('A:C').getUsedRange(true);
+  if (!used) return [];
+  const rows = used.getValues();
+  return rows.slice(1).filter(r => r[0] !== '').map(r => ({Hash:r[0],Part:r[1],Data:r[2]}));
+}
+function writePhotos(w: ExcelScript.Workbook, assets: Obj[]): void {
+  const ws = sheet(w,'_Photos');
+  const rows = [HEADERS._Assets,...assets.map(r => HEADERS._Assets.map(k => safeCell(r[k])))];
+  replaceRows(ws,rows,3);
+}
+function migratePhotos(w: ExcelScript.Workbook, legacy: State): void {
+  if (legacy._Assets.length) {
+    const parts = new Map<string,Obj>();
+    readPhotos(w).concat(legacy._Assets).forEach(r => parts.set(JSON.stringify([r.Hash,Number(r.Part)]),r));
+    const rows: Obj[] = [];
+    parts.forEach(r => { rows.push(r); });
+    writePhotos(w,rows);
+  }
+  delete legacy._Assets;
 }
 function sheet(w: ExcelScript.Workbook, name: string): ExcelScript.Worksheet { return w.getWorksheet(name) || w.addWorksheet(name); }
 function readChunks(ws: ExcelScript.Worksheet): string {
@@ -394,20 +535,31 @@ function readChunks(ws: ExcelScript.Worksheet): string {
   return used.getValues().map(r => String(r[0])).join('');
 }
 function writeChunks(ws: ExcelScript.Worksheet, text: string): void {
-  ws.getUsedRange()?.clear(ExcelScript.ClearApplyTo.contents);
   const parts: string[][] = []; for (let i=0;i<text.length;i+=30000) parts.push([String(safeCell(text.slice(i,i+30000)))]);
-  if (parts.length) { const range=ws.getRangeByIndexes(0,0,parts.length,1);range.setNumberFormat('@');range.setValues(parts); }
-  ws.setVisibility(ExcelScript.SheetVisibility.hidden);
+  replaceRows(ws,parts,1);
 }
-function readState(w: ExcelScript.Workbook): State {
-  const state=emptyState(); const internal=JSON.parse(readChunks(sheet(w,'_System'))) as State;
-  TABLES.filter(t => t.startsWith('_')).forEach(t => { state[t]=internal[t] || []; });
-  for (const t of TABLES.filter(name => !name.startsWith('_'))) {
+function replaceRows(ws: ExcelScript.Worksheet, rows: (string|number|boolean)[][], width: number): void {
+  // Replace the old tail in the same setValues call. Never clear the only durable copy first.
+  const used = ws.getRange(width === 1 ? 'A:A' : 'A:C').getUsedRange(true);
+  const oldHeight = used ? used.getRowCount() : 0;
+  while (rows.length < oldHeight) rows.push(Array<string>(width).fill(''));
+  ws.setVisibility(ExcelScript.SheetVisibility.hidden);
+  const range = ws.getRangeByIndexes(0,0,rows.length,width);
+  range.setNumberFormat('@'); range.setValues(rows);
+}
+function readState(w: ExcelScript.Workbook, internal: State, method: string): State {
+  const state = {...emptyState(),...internal};
+  const reads: {[key:string]:string[]} = {
+    snapshot:['Items','Roster','Projects'], getDashboard:['Items','Log','Metrics'],
+    cache:['Items','Roster','Projects','Log','Metrics'], getAdminData:['Items','Roster','Projects','Categories'],
+    getItemImage:['Items'], getItemImages:['Items'], image:['Items']
+  };
+  const tables = Object.keys(reads).includes(method) ? reads[method] : TABLES.filter(name => !name.startsWith('_'));
+  for (const t of tables) {
     const table=w.getTable('Station_'+t); if (!table) throw new Error('Missing table Station_'+t+'. Restore the workbook structure.');
-    const headers=table.getHeaderRowRange().getValues()[0].map(v => String(v));
+    const [header,...values] = table.getHeaderRowRange().getResizedRange(table.getRowCount(),0).getValues();
+    const headers = header.map(v => String(v));
     if (HEADERS[t].some(h => !headers.includes(h))) throw new Error('Missing required column in '+t);
-    if (!table.getRowCount()) continue;
-    const values=table.getRangeBetweenHeaderAndTotal().getValues();
     state[t]=values.filter(row => row.some(v => v !== '')).map(row => {
       const r: Obj={};headers.forEach((h,i) => { r[h]=row[i]; });return r;
     });
@@ -425,8 +577,8 @@ function projectState(w: ExcelScript.Workbook, s: State, before?: State): void {
   // Validate sizes before the first visible write. Unknown user columns are retained.
   for (const t of TABLES.filter(name => !name.startsWith('_'))) s[t].forEach(r => Object.keys(r).forEach(k => { safeCell(r[k]); }));
   for (const t of TABLES.filter(name => !name.startsWith('_'))) {
+    if (before && JSON.stringify(before[t]) === JSON.stringify(s[t])) continue;
     const ws=sheet(w,t), existing=w.getTable('Station_'+t);
-    if (before && existing && JSON.stringify(before[t]) === JSON.stringify(s[t])) continue;
     const headers=HEADERS[t].slice();s[t].forEach(r => Object.keys(r).forEach(k => { if (!headers.includes(k)) headers.push(k); }));
     if (existing) existing.delete();
     ws.getUsedRange()?.clear(ExcelScript.ClearApplyTo.contents);
@@ -435,6 +587,6 @@ function projectState(w: ExcelScript.Workbook, s: State, before?: State): void {
     ws.addTable(range,true).setName('Station_'+t);
     ws.getFreezePanes().freezeRows(1);
   }
-  const internal: State={};TABLES.filter(t => t.startsWith('_')).forEach(t => { internal[t]=s[t]; });
+  const internal: State={};TABLES.filter(t => t.startsWith('_') && t !== '_Assets').forEach(t => { internal[t]=s[t]; });
   writeChunks(sheet(w,'_System'),JSON.stringify(internal));
 }

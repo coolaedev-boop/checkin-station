@@ -101,9 +101,9 @@ test('wire shapes match the Google station and dashboard contracts',()=>{
   assert.deepEqual(Object.keys(snap).sort(),['dataVer','items','ok','projectInfo','projects','roster']);
   assert.deepEqual(snap.items,[{barcode:'00123',name:'Camera',out:true,holder:'Ada (AVTF1)',desc:'',img:''}]);
   assert.deepEqual(snap.roster,[{class:'AVTF1',people:['Ada']}]);assert.deepEqual(snap.projects,['Film']);assert.deepEqual(snap.projectInfo,[{name:'Film',class:'AVTF1'}]);
-  assert.equal(snap.dataVer,ver,'a scan does not force the station to download a new snapshot');
+  assert.equal(snap.dataVer,ver+1);
   assert.equal(c.state.Items[0].Modified,item.modified,'a scan does not invalidate an open editor form');
-  assert.deepEqual(c.run('metrics',[],'station',{requestId:'shape-metrics-1',device:'esp32',heap_free:1234,fw_version:'1.10'}),{ok:true,dataVer:ver,fw:null});
+  assert.deepEqual(c.run('metrics',[],'station',{requestId:'shape-metrics-1',device:'esp32',heap_free:1234,fw_version:'1.10'}),{ok:true,dataVer:ver+2,fw:null});
   const dash=c.run('getDashboard',[],'viewer');
   assert.deepEqual(Object.keys(dash).sort(),['logCount','ok','out','recent','station','totalItems']);
   assert.deepEqual(dash.out,[{barcode:'00123',name:'Camera',out:true,holder:'Ada (AVTF1)',updated:'2026-11-12T15:00:00.000Z',imageHash:''}]);
@@ -165,4 +165,28 @@ test('Rev D metrics keep the battery and parts columns; an S3 row leaves them ou
   assert.equal(revd.low_power,false);assert.equal(revd.orientation,'Portrait');
   assert.equal('junk' in revd,false);assert.equal('token' in revd,false);
   assert.equal('battery' in s3,false);
+});
+
+test('receipt digests accept legacy retries and compact legacy fingerprints on write',()=>{
+  const state=emptyState(), req={method:'saveStudents',args:['A',['Ann']],requestId:'legacy-id'};
+  const invoke=(s,r)=>execute(s,r,'editor','test',now);
+  const first=invoke(state,req);
+  assert.match(first.state._Receipts[0].Fingerprint,/^h:[0-9a-f]{28}$/);
+  first.state._Receipts[0].Fingerprint=JSON.stringify(req);
+  const retry=invoke(first.state,{...req,wantCache:true});
+  assert.equal(retry.write,false);assert.deepEqual(retry.result,first.result);
+  const different={...req,args:['A',['Beth']]};
+  assert.equal(invoke(first.state,different).result.code,'conflict');
+  const second=invoke(first.state,{...different,requestId:'another-id'});
+  assert.match(second.state._Receipts[0].Fingerprint,/^h:/);
+  assert.equal(invoke(second.state,different).result.code,'conflict');
+  assert.deepEqual(invoke(second.state,req).result,first.result);
+});
+
+test('photo data has its own capacity budget',()=>{
+  const c=client();
+  c.state._Assets.push({Hash:'large',Part:0,Data:'a'.repeat(1200001)});
+  assert.equal(add(c).ok,true);
+  c.state._Assets.push({Hash:'large',Part:1,Data:'b'.repeat(2300000)});
+  const result=add(c,'002');assert.equal(result.code,'capacity');assert.match(result.error,/Photo storage/);
 });
