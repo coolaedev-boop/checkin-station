@@ -1,3 +1,5 @@
+> **Archived hardware (ESP32-S3):** This branch (`legacy/esp32-s3`, tag `s3-final`) is the final frozen snapshot of the older ESP32-S3 check-in station. Active development has moved to the ESP32-P4 **AVTF B.E.S.T.** station on the `main` branch.
+
 # Check-in station
 
 An ESP32-S3 touchscreen station for checking equipment in and out. A Bluetooth barcode scanner feeds it scans, students sign on at the 4" screen with their class, name and project, and everything lands in a Google Sheet. A web dashboard (served by Apps Script) shows what's out from anywhere.

@@ -1,4 +1,0 @@
-# Keep internal compliance/business/FCC/privacy drafts local-only (public repo).
-*
-!.gitignore
-!THIRD_PARTY_LICENSES.txt
