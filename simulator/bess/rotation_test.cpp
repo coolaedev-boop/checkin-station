@@ -1,5 +1,5 @@
 // Host test for core/Rotation.cpp: the orientation detector (gravity in, orientation out,
-// no flicker) and the Auto/fixed modes. From rev-d/: make -C simulator/bess test
+// no flicker) and the Auto/fixed modes. From repo root: make -C simulator/bess test
 #include "Rotation.h"
 #include "Platform.h"
 #include <math.h>

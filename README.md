@@ -1,9 +1,14 @@
-# Portable smart barcode terminal · Rev D
+# AVTF B.E.S.T. v2026.2 — ESP32-P4 Portable Barcode Terminal (Rev D)
 
-This directory contains the ESP32-P4 terminal project. **The app is AVTF B.E.S.T. (Barcode Equipment Station Tracker) v2026.2:** see [app/README.md](app/README.md) for the screens, the design pipeline and how it stays fast; it builds with `firmware/build.sh bess <rev3_x|rev1_3>` and runs on a Mac with `make -C simulator/bess`. The repository root contains the earlier ESP32-S3 check-in station. Start with the [hardware report](docs/hardware.md) for the exact Waveshare model and the outstanding scanner, power and enclosure questions.
+This repository contains the **AVTF B.E.S.T. (Barcode Equipment Station Tracker) v2026.2** ESP32-P4 terminal project and its cloud backends. See [app/README.md](app/README.md) for the screens, the design pipeline and how it stays fast; build firmware with `./firmware/build.sh bess <rev3_x|rev1_3>` and run the desktop simulator on a Mac with `make -C simulator/bess`. Start with the [hardware report](docs/hardware.md) for the exact Waveshare model and the outstanding scanner, power and enclosure questions.
+
+> **Retired ESP32-S3 station:** The older 480×320 ESP32-S3 Arduino/PlatformIO check-in station is archived on branch `legacy/esp32-s3` (annotated tag `s3-final`).
 
 | Engineering deliverable | Location |
 |---|---|
+| Application architecture, screens & asset pipeline | [App guide](app/README.md) |
+| Microsoft Excel + Power Automate backend & web dashboard | [Power Platform backend](power-platform/README.md) and [Web hosting guide](power-platform/WEB-HOSTING.md) |
+| Google Apps Script fallback backend & shared dashboard HTML source | [Station script](apps-script/station/Code.gs) and [Dashboard source](apps-script/dashboard/Dashboard.html) |
 | Hardware compatibility, confirmed and unconfirmed specifications | [Model-specific hardware report](docs/hardware.md#documented-specifications-and-outstanding-checks) |
 | Subsystem architecture and graphics memory budget | [Architecture](docs/architecture.md#responsibilities) |
 | Dependencies, software versions and compatibility | [Version matrix](docs/dependencies.md) |

@@ -1,6 +1,6 @@
 // Host test for core/Battery.cpp: feeds the estimator a simulated LiPo (discharge with load
 // steps and ADC noise, plug in, charge, full, unplug, no battery) and checks what it reports.
-// From rev-d/: make -C simulator/bess test
+// From repo root: make -C simulator/bess test
 #include "Battery.h"
 #include "Config.h"
 #include <math.h>

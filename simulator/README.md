@@ -7,10 +7,10 @@ The simulator renders a 1280 × 720 landscape LVGL display with three RGB refere
 From the repository root on a Mac with Xcode Command Line Tools, fetch the pinned release once and build:
 
 ```sh
-mkdir -p rev-d/simulator/build
-git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git rev-d/simulator/build/lvgl
-make -C rev-d/simulator -j8 test
-rev-d/simulator/build/rev-d-sim
+mkdir -p simulator/build
+git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git simulator/build/lvgl
+make -C simulator -j8 test
+simulator/build/rev-d-sim
 ```
 
 For an existing checkout of this exact version, pass `LVGL_DIR=/absolute/path/to/lvgl` to make. This host baseline uses LVGL v9.5.0 at commit `85aa60d18b3d5e5588d7b247abf90198f07c8a63`. AppKit and ImageIO ship with the macOS SDK. [Upstream release](https://github.com/lvgl/lvgl/releases/tag/v9.5.0)

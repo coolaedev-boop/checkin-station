@@ -1,4 +1,4 @@
-# Run from this directory, or use make -C rev-d/simulator.
+# Run from this directory, or use make -C simulator.
 LVGL_DIR ?= build/lvgl
 BUILD ?= build
 CXX = clang++

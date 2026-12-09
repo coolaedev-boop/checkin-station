@@ -1,4 +1,4 @@
-# v2026.2 app simulator. From rev-d/: make -C simulator/bess -j8 && simulator/bess/build/bess-sim
+# v2026.2 app simulator. From repo root: make -C simulator/bess -j8 && simulator/bess/build/bess-sim
 # Screenshots of every screen: make -C simulator/bess shots  (-> build/shots/*.png, build/shots_portrait/*.png)
 # Interactive: Tab turns the screen (Auto, Landscape, Portrait, flipped ones), typing + Return scans.
 LVGL_DIR ?= ../build/lvgl

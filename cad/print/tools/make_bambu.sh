@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuild every Bambu Studio project for a Bambu A1 (0.4 nozzle, textured PEI) from out/stl.
-# Run after RevD_Case.FCMacro, from anywhere:   sh rev-d/cad/print/tools/make_bambu.sh
+# Run after RevD_Case.FCMacro, from anywhere:   sh cad/print/tools/make_bambu.sh
 #
 #   print/<Camera|NoCamera>/<PLA|PETG>/RevD_<version>_<material>_Full_A1.3mf
 #        case + POWER button in that material (plate 1), TPU bumper (plate 2)

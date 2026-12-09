@@ -1,6 +1,6 @@
 // Host test for camera scanning: the barcode reader on camera-like pictures (UPC-A, EAN-13,
 // Code 128, QR; turned, blurred, noisy, small), the preview turning, and CameraFeed's path
-// from frame to scanner queue with repeat suppression. From rev-d/: make -C simulator/bess test
+// from frame to scanner queue with repeat suppression. From repo root: make -C simulator/bess test
 #include "BitMatrix.h"
 #include "CameraFeed.h"
 #include "CameraView.h"

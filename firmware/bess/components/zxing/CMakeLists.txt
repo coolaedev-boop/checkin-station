@@ -1,4 +1,4 @@
-# ZXing-C++ 3.1.1 (Apache-2.0), vendored in rev-d/third_party/zxing-cpp. Readers only, 1D and
+# ZXing-C++ 3.1.1 (Apache-2.0), vendored in third_party/zxing-cpp. Readers only, 1D and
 # QR only: the source list and include/Version.h are what ZXing's own CMake picks for
 #   -DZXING_READERS=ON -DZXING_WRITERS=OFF -DZXING_ENABLE_1D=ON -DZXING_ENABLE_QRCODE=ON (others OFF)
 # (its CMake can't be used directly: its install/export rules trip over IDF's targets).
