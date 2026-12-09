@@ -1,6 +1,6 @@
 {
  "type": "filament",
- "name": "Bambu PLA Matte @BBL A1",
+ "name": "Bambu PLA Basic @BBL A1",
  "from": "system",
  "instantiation": "true",
  "activate_air_filtration": [
@@ -82,7 +82,7 @@
   "25"
  ],
  "filament_change_length": [
-  "10"
+  "5"
  ],
  "filament_change_length_nc": [
   "10"
@@ -95,7 +95,7 @@
   "15.99"
  ],
  "filament_density": [
-  "1.32"
+  "1.26"
  ],
  "filament_deretraction_speed": [
   "nil"
@@ -184,7 +184,7 @@
   "nil"
  ],
  "filament_max_volumetric_speed": [
-  "22"
+  "21"
  ],
  "filament_metal_stickiness": [
   "None"
@@ -223,7 +223,7 @@
   ""
  ],
  "filament_prime_volume": [
-  "45"
+  "30"
  ],
  "filament_prime_volume_nc": [
   "60"
@@ -274,7 +274,7 @@
   "0%"
  ],
  "filament_scarf_height": [
-  "5%"
+  "10%"
  ],
  "filament_scarf_length": [
   "10"
@@ -361,7 +361,7 @@
   "55"
  ],
  "impact_strength_z": [
-  "6.6"
+  "13.8"
  ],
  "long_retractions_when_ec": [
   "0"
@@ -440,7 +440,7 @@
  "filament_adhesiveness_category": [
   "100"
  ],
- "filament_id": "GFA01",
+ "filament_id": "GFA00",
  "fins_extrude_safe_temp": [
   "57"
  ],
@@ -448,9 +448,9 @@
   "2"
  ],
  "filament_colour": [
-  "#1C1C1E"
+  "#C12E1F"
  ],
  "default_filament_colour": [
-  "#1C1C1E"
+  "#C12E1F"
  ]
 }

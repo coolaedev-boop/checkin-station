@@ -1,8 +1,8 @@
 {
-  "macro_version": "4.0",
+  "macro_version": "6.0",
   "overall_mm": [
-    74.4,
-    130.6,
+    74.8,
+    131.0,
     22.82
   ],
   "stack_mm": {
@@ -35,21 +35,31 @@
     "Case": {
       "valid": true,
       "solids": 1,
-      "volume_cm3": 30.15,
+      "volume_cm3": 33.43,
       "bbox_mm": [
-        74.4,
-        130.6,
+        74.8,
+        131.0,
         22.82
       ]
     },
     "Power_button": {
       "valid": true,
       "solids": 1,
-      "volume_cm3": 0.072,
+      "volume_cm3": 0.196,
       "bbox_mm": [
-        4.8,
-        9.0,
-        3.9
+        5.0,
+        26.2,
+        7.95
+      ]
+    },
+    "Bumper": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 29.7,
+      "bbox_mm": [
+        80.5,
+        156.66,
+        26.12
       ]
     }
   },
@@ -59,16 +69,29 @@
     "Case / Speaker": 0.0,
     "Battery / Speaker": 0.0,
     "Case / LRA": 0.0,
-    "Case / Haptic_driver": 0.0
+    "Case / Haptic_driver": 0.0,
+    "Case / Camera": 0.0,
+    "Case / Camera_window": 0.0,
+    "Camera field / Case": 0.0,
+    "Camera field / Battery": 0.0,
+    "Camera field / Speaker": 0.0,
+    "Camera field / LRA": 0.0,
+    "Camera field / Haptic_driver": 0.0,
+    "Case / Bumper": 0.0,
+    "Bumper / Power_button": 0.0,
+    "Bumper / Board_glass": 0.0
   },
   "min_clearance_mm": {
-    "Case / Board_glass": 0.25,
-    "Case / Board_usb": 0.162,
+    "Case / Board_glass": 0.05,
+    "Case / Board_lcd": 1.5,
+    "Case / Board_pcb": 0.12,
+    "Case / Board_usb": 0.161,
     "Case / Board_standoffs": 0.028,
-    "Case / Board_parts": 1.738,
-    "Power_button / Board_glass": 4.85,
-    "Power_button / Board_lcd": 1.591,
-    "Power_button / Board_pcb": 1.513,
+    "Case / Board_parts": 0.413,
+    "Power_button / Board_glass": 5.9,
+    "Power_button / Board_lcd": 1.557,
+    "Power_button / Board_pcb": 0.741,
+    "Power_button / Board_standoffs": 1.741,
     "Power_button / Board_keys": 0.255,
     "Battery / Board_glass": 2.12,
     "Battery / Board_lcd": 2.42,
@@ -77,9 +100,19 @@
     "Battery / Board_batconn": 1.829,
     "Battery / Board_parts": 0.3,
     "Speaker / Board_usb": 1.87,
+    "Camera / Board_lcd": 1.4,
+    "Camera / Board_pcb": 1.8,
+    "Camera / Board_parts": 0.047,
+    "Camera / Battery": 1.283,
+    "Camera / Speaker": 68.417,
+    "Camera / LRA": 8.922,
+    "Camera / Haptic_driver": 13.224,
+    "Camera / Camera_window": 8.82,
     "Battery / Case": 0.3,
     "Speaker / Case": 0.0,
-    "Power_button / Case": 0.0
+    "Power_button / Case": 0.0,
+    "Bumper / Power_button cap": 0.05,
+    "Bumper / Case": 0.035
   },
   "design_rules": [
     {
@@ -125,37 +158,42 @@
     {
       "rule": "LRA fits under the board",
       "ok": true,
-      "detail": "LRA top -14.42 vs lowest part above -5.00"
+      "detail": "LRA top -14.42 vs lowest part above -8.00"
     },
     {
       "rule": "LRA cradle stays off the Wi-Fi antenna",
       "ok": true,
-      "detail": "cradle X ..8.60 vs antenna from 9.6"
+      "detail": "cradle X ..-9.10 vs antenna from 9.6"
     },
     {
       "rule": "Driver board fits under the board",
       "ok": true,
-      "detail": "driver top -13.12 vs lowest part above -8.00"
+      "detail": "driver top -13.12 vs lowest part above -6.40"
     },
     {
-      "rule": "Driver bay and LRA cradle don't overlap",
+      "rule": "Driver bay clears haptic cradle",
       "ok": true,
-      "detail": "gap 0.10 mm"
+      "detail": "driver left 13.85, cradle right -9.10"
     },
     {
-      "rule": "Haptics stay past the battery bay",
+      "rule": "Driver bay clears battery ribs",
       "ok": true,
-      "detail": "from Y 34.00 vs battery ribs to 33.88"
+      "detail": "gap 0.35"
+    },
+    {
+      "rule": "Haptic cradle clears battery ribs",
+      "ok": true,
+      "detail": "cradle starts at 38.60"
     },
     {
       "rule": "LRA cradle clears the screw bosses",
       "ok": true,
-      "detail": "17.20 mm"
+      "detail": "4.90 mm"
     },
     {
       "rule": "Driver bay clears the screw bosses",
       "ok": true,
-      "detail": "0.50 mm"
+      "detail": "14.85 mm"
     },
     {
       "rule": "Speaker fits under the board",
@@ -178,12 +216,163 @@
       "detail": "proud 0.6 vs travel 0.50 (gap + 0.25 switch stroke)"
     },
     {
-      "rule": "Button flange overlaps the hole on both ends",
+      "rule": "POWER spring arm bends gently in use (strain under 0.5 %)",
       "ok": true,
-      "detail": "flange 9.0 vs hole 7.0"
+      "detail": "0.21 % at 0.50 mm travel"
+    },
+    {
+      "rule": "POWER spring arm survives being pushed in past the wall to fit (strain under 1.5 %)",
+      "ok": true,
+      "detail": "1.17 %"
+    },
+    {
+      "rule": "POWER anchor slot stays under the board",
+      "ok": true,
+      "detail": "slot top -5.60 vs lowest board part -5.00"
+    },
+    {
+      "rule": "POWER anchor is held over most of its height",
+      "ok": true,
+      "detail": "6.40 mm"
+    },
+    {
+      "rule": "POWER anchor slot clears the screw boss",
+      "ok": true,
+      "detail": "0.90 mm"
+    },
+    {
+      "rule": "Rim keeps a flat top beside the bevel and the lead-in",
+      "ok": true,
+      "detail": "0.30 mm"
+    },
+    {
+      "rule": "Camera crystal sits on the flat back, clear of the back fillet",
+      "ok": true,
+      "detail": "crystal rebate to 61.60, flat back to 62.00"
+    },
+    {
+      "rule": "Colour split clears the POWER hole",
+      "ok": true,
+      "detail": "split z -8.42, button -5.5 +/- 1.6"
+    },
+    {
+      "rule": "Bumper lip laps onto the glass (hides the rim and the glass gap)",
+      "ok": true,
+      "detail": "1.0 mm"
+    },
+    {
+      "rule": "Bumper lip stays outside the LCD (sides)",
+      "ok": true,
+      "detail": "lip edge 34.40 vs LCD 32.35"
+    },
+    {
+      "rule": "Bumper lip stays outside the LCD (ends)",
+      "ok": true,
+      "detail": "lip ends +/-62.50 vs LCD -62.0..56.7"
+    },
+    {
+      "rule": "Screen sits at least 1.5 mm below the bumper face",
+      "ok": true,
+      "detail": "2.05 mm"
+    },
+    {
+      "rule": "Bumper back band hides the screws",
+      "ok": true,
+      "detail": "window to 25.0 vs screw heads from 26.0"
+    },
+    {
+      "rule": "Bumper camera cut-out clears the crystal",
+      "ok": true,
+      "detail": "10.6 mm"
+    },
+    {
+      "rule": "Bumper POWER membrane is thin enough to flex",
+      "ok": true,
+      "detail": "0.75 mm"
+    },
+    {
+      "rule": "Grip pads clear the POWER pad",
+      "ok": true,
+      "detail": "6.23 mm below it"
+    },
+    {
+      "rule": "Corner grip pads clear the POWER pad",
+      "ok": true,
+      "detail": "2.42 mm above it"
+    },
+    {
+      "rule": "Bumper POWER groove fits inside the bumper wall",
+      "ok": true,
+      "detail": "0.80 mm of wall left under the groove"
+    },
+    {
+      "rule": "USB-C plug recess leaves a web beside the lanyard hole",
+      "ok": true,
+      "detail": "x web 0.90, z gap 1.35 mm"
+    },
+    {
+      "rule": "USB-C plug stem stays clear of the receptacle",
+      "ok": true,
+      "detail": "stem 1.23 mm into the recess"
+    },
+    {
+      "rule": "Pull tab and its notch stay below the bumper's front edge",
+      "ok": true,
+      "detail": "notch top 3.83 vs face 5.05"
+    },
+    {
+      "rule": "USB-end grip pad clears the USB-C plug recess",
+      "ok": true,
+      "detail": "2.79 mm"
+    },
+    {
+      "rule": "Cap recess stays on the flat end wall",
+      "ok": true,
+      "detail": "recess bottom -11.07 vs edge -16.17"
     }
   ],
-  "case_solids_checked": 17,
+  "case_solids_checked": 31,
+  "usb_plug": {
+    "grip_in_case_recess_mm3": 1.609,
+    "overlap_with_bumper_mm3": 0.024,
+    "clearance_to_usb_receptacle_mm": 1.052,
+    "strap_fold_length_mm": 17.11
+  },
+  "bumper": {
+    "overall_mm": [
+      80.1,
+      136.3,
+      26.12
+    ],
+    "power_pad_proud_mm": 0.5,
+    "screen_below_lip_mm": 2.05,
+    "screen_below_case_rim_mm": 0.0,
+    "lip_over_glass_mm": 1.0,
+    "back_band_mm": 1.2,
+    "volume_cm3": 29.7
+  },
+  "two_tone": {
+    "split_z": -8.42,
+    "split_above_back_mm": 11.4,
+    "first_red_layer_top_mm": 11.56,
+    "bottom": "white (back half)",
+    "top": "red (front half)"
+  },
   "problems": [],
-  "note": "Checked against Waveshare's STEP model and boxes for the battery and speaker. Print a fit test before the final print."
+  "note": "Checked against Waveshare's board STEP and approximate component envelopes. Camera placement, flex and optics require a hardware fit test. Print a fit test before the final print.",
+  "variants": {
+    "Case_NoCam": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 33.205,
+      "bbox_mm": [
+        74.8,
+        131.0,
+        22.82
+      ],
+      "added_vs_case_mm3": 474.612,
+      "removed_vs_case_mm3": 699.288,
+      "overlaps_mm3": {}
+    }
+  }
 }
