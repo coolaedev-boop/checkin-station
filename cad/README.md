@@ -1,4 +1,9 @@
+[← Back to AVTF B.E.S.T. Root](../README.md)
+
 # Rev D case
+
+> [!TIP]
+> **Just want to 3D print it?** Jump straight to [Print](#print) for ready-to-slice Bambu Studio `.3mf` projects (Camera or No-Camera, PLA or PETG, plus the TPU bumper), or open the interactive visual assembly guide at [`guide/index.html`](guide/index.html).
 
 A two-part enclosure for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5, a 3000 mAh 103665 LiPo and the ~28 mm square speaker that ships with the board:
 

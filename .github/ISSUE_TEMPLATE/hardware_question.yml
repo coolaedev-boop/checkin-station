@@ -1,0 +1,25 @@
+name: Hardware / Setup Help
+description: Ask a question about wiring, flashing, scanner pairing, 3D printing, or cloud setup
+labels: ["question"]
+body:
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      options:
+        - First-time setup / Mac simulator
+        - Flashing ESP32-P4 firmware
+        - Barcode scanner (BLE or OV5647 camera)
+        - Battery / Power / Haptics wiring
+        - 3D printing & enclosure assembly
+        - Microsoft Excel / Power Automate setup
+        - Google Sheets / Apps Script setup
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: Share what you tried so far and where you got stuck.
+    validations:
+      required: true

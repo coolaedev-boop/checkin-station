@@ -2,9 +2,9 @@
 
 ## Repository boundary
 
-The root PlatformIO build drives an ESP32-S3, an SPI ST7796S display, and the existing equipment check-in application. It has its own BLE, inventory, Google Sheets and telemetry contracts. Rev D has a separate ESP-IDF entry point. Its only initial user interface is for engineering diagnostics. Reuse the existing station's experience with LVGL, host tests and screenshots where portable. Bringing across the inventory schema or cloud integration would require a product decision.
+The retired ESP32-S3 PlatformIO build (SPI ST7796S display) is archived on branch `legacy/esp32-s3` (annotated tag `s3-final`). The active `main` branch hosts the ESP32-P4 (Rev D) ESP-IDF codebase at the repository root: shared application logic and LVGL 9.5 screens in `app/`, ESP32-P4 firmware in `firmware/bess/`, macOS simulator and unit tests in `simulator/bess/`, and dual cloud backends in `power-platform/` and `apps-script/`.
 
-The local Design/Design.fig archive contains a Figma canvas, thumbnail, image and metadata. Its sibling check-in screen export is 480 × 320. The supplied brief describes a new landscape target of 1280 × 720. No Rev D CAD package or identified Rev D screen set was found during inspection. Keep device-specific styling and enclosure tolerances open until those inputs arrive.
+The Rev D UI design lives in `design/AVTF BESS OS.fig` (1280 × 720 landscape, with composed 720 × 1280 portrait layouts), and the parametric enclosure CAD lives in `cad/`.
 
 ## Responsibilities
 

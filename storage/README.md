@@ -1,4 +1,8 @@
+[← Back to AVTF B.E.S.T. Root](../README.md)
+
 # Read-only asset probe
+
+A small, portable C++ utility used by both host tests and `firmware/panel` to verify microSD reads by comparing byte length and IEEE CRC-32 against a known fixture without writing to the card.
 
 Build from the repository root and run against an existing regular file on your computer or mounted card.
 

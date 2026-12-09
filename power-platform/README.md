@@ -1,6 +1,9 @@
-# Equipment Station: Power Pages + Excel + Power Automate
+[← Back to AVTF B.E.S.T. Root](../README.md)
 
-> **Hosting update (2026-11-18):** the dashboard is no longer hosted on Power Pages (the school tenant blocks its sign-in app). It is served by Power Automate flows with access codes. See [WEB-HOSTING.md](WEB-HOSTING.md). The Power Pages files remain for reference.
+# Equipment Station: Power Automate + Excel + Web Dashboard
+
+> [!NOTE]
+> **Current hosting model:** The dashboard is served directly by Power Automate flows with viewer/editor access codes rather than Power Pages (see [`WEB-HOSTING.md`](WEB-HOSTING.md)). The Power Pages templates remain in `power-pages/` for reference.
 
 
 This folder contains the Microsoft migration of the existing Google dashboard and backend. The Google files remain available for rollback. The Microsoft version is **implemented locally, not deployed to a tenant**. Start with [SETUP.md](SETUP.md) to create the Microsoft resources, connect them, and perform acceptance testing before cutover.
@@ -20,9 +23,15 @@ This folder contains the Microsoft migration of the existing Google dashboard an
 
 ## Connection model
 
-Power Pages → registered viewer/editor flows → **one shared executor** → Office Script → Excel workbook.
-
-ESP32 → authenticated device HTTP flow → **the same executor** → Office Script → Excel workbook.
+```mermaid
+flowchart LR
+  WEB["Web Dashboard (Browser)"] --> API["Station Web API Flow (Access Code -> viewer/editor)"]
+  DEV["ESP32-P4 Terminal"] --> ING["Station Device Flow (Token + Device ID)"]
+  API --> EXEC["Shared Station Workbook Executor (Concurrency: 1 + SharePoint Guard)"]
+  ING --> EXEC
+  EXEC --> SCRIPT["Excel Office Script (StationWorkbook.ts)"]
+  SCRIPT --> XLS["Excel Workbook (Items, Roster, Projects, Log, Metrics)"]
+```
 
 The executor is the only connector writer and has trigger concurrency **1**. An owner-only SharePoint guard item stays Busy after a timeout/failure, blocking subsequent Excel calls until the prior script is confirmed stopped. The entry flows assign trusted roles. Browser parameters cannot promote a viewer or station to editor. Power Pages web roles protect the viewer and editor endpoints independently. The device token and signed trigger URL never appear in the webpage.
 

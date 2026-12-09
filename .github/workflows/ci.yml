@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  power-platform:
+    name: Power Platform build & tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify generated outputs build cleanly
+        run: node power-platform/tools/build.mjs
+      - name: Run Power Platform test suite
+        run: node --test power-platform/tests/*.test.mjs
+
+  storage-probe:
+    name: Storage read probe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test read probe
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra storage/read_probe.cpp storage/probe_main.cpp -o /tmp/revd-read-probe
+          python3 storage/test_probe.py /tmp/revd-read-probe
+
+  simulator-tests:
+    name: Simulator & core unit tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone pinned LVGL v9.5.0
+        run: |
+          mkdir -p simulator/build
+          git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git simulator/build/lvgl
+      - name: Run core battery, rotation, and camera tests
+        run: make -C simulator/bess test
+      - name: Run headless display diagnostic test
+        run: make -C simulator -j4 test
