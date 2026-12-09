@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-//  Theme: the AVTF B.E.S.S. look from the Figma file (Design/Design.fig).
+//  Theme: the AVTF B.E.S.T. look from the Figma file (Design/Design.fig).
 //  Colors, fonts and the few widget shapes every screen is built from.
 //  Positions in the screens are the Figma coordinates (480x320), except where
 //  a control was enlarged to be finger-sized; those spots say so.

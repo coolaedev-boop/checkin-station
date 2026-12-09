@@ -1,5 +1,5 @@
 // ============================================================================
-//  Ui: builds the AVTF B.E.S.S. screens (src/ui/) and moves between them.
+//  Ui: builds the AVTF B.E.S.T. screens (src/ui/) and moves between them.
 //
 //  Sign On -> Check In <-> Check Out, plus Settings (PIN) -> Bluetooth / WiFi.
 //  Scans go to Check In (or into the cart on Check Out). Nobody signed on: the

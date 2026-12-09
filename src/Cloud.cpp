@@ -17,6 +17,7 @@
 
 namespace {
 constexpr size_t   MAX_PENDING        = 200;     // oldest events drop past this (about 40 KB)
+constexpr uint32_t SNAPSHOT_HOLD_AFTER_UPLOAD_MS = 45000;
 constexpr uint32_t HTTP_TIMEOUT_MS    = STATION_POWER_PLATFORM ? 60000 : 15000;
 constexpr uint32_t SYNC_FAIL_RETRY_MS = 30000;   // wait after a failed sync
 constexpr uint32_t METRICS_BUSY_INTERVAL_MS = 5 * 60 * 1000;   // telemetry pace while events are queued
@@ -254,6 +255,8 @@ bool elapsed(uint32_t now, uint32_t since, uint32_t waitMs) { return now - since
 bool isSetupProblem(CloudLink link) { return link == CloudLink::SignInWall || link == CloudLink::BadToken; }
 
 void netTask(void*) {
+  uint32_t lastAcceptedUpload = 0;
+  bool snapshotHold = false;
   uint32_t uploadFrom  = 0, uploadWaitMs  = 0;   // wait 0 = upload as soon as something is queued
   uint32_t syncFrom    = 0, syncWaitMs    = 0;
   uint32_t metricsFrom = 0, metricsWaitMs = 0;
@@ -280,6 +283,7 @@ void netTask(void*) {
     // 2) Upload queued events first, oldest first, one per pass.
     //    An event only leaves the queue once Sheets confirms it (or rejects it for good).
     //    Only copy the front event when an upload is actually due; otherwise just ask if the queue is empty.
+    if (snapshotHold && elapsed(now, lastAcceptedUpload, SNAPSHOT_HOLD_AFTER_UPLOAD_MS)) snapshotHold = false;
     const bool uploadDue = elapsed(now, uploadFrom, uploadWaitMs);
     String body;
     const bool hasPending = uploadDue ? peekPending(body) : !queueEmpty();
@@ -287,6 +291,10 @@ void netTask(void*) {
       const ScriptReply reply = callScript("POST", cloudUrl(), body);
       setReply(reply);
       uploadFrom = millis();
+      if (STATION_POWER_PLATFORM && reply.link == CloudLink::Ok) {
+        lastAcceptedUpload = uploadFrom;
+        snapshotHold = true;
+      }
       if (reply.link == CloudLink::Ok) {
         popPending(body);
         uploadWaitMs = 0;
@@ -303,7 +311,7 @@ void netTask(void*) {
       }
     }
     // 3) Sync only when the queue is empty, so Sheets already has our latest events
-    else if (!hasPending && (g_syncRequested.exchange(false) || elapsed(now, syncFrom, syncWaitMs))) {
+    else if (!hasPending && !snapshotHold && (g_syncRequested.exchange(false) || elapsed(now, syncFrom, syncWaitMs))) {
       const SyncResult result = pullSnapshot();
       syncFrom = millis();
       if (result != SyncResult::Failed)           syncWaitMs = SYNC_INTERVAL_MS;
