@@ -29,6 +29,7 @@ constexpr bool USE_POWER_AUTOMATE = sizeof(POWER_AUTOMATE_URL) > 1;
 constexpr uint32_t SYNC_INTERVAL_MS      = 5 * 60 * 1000;  // pull roster + items from Sheets
 // Every Excel call costs one of Microsoft's 1,600 "Run script" calls a day (shared with the
 // dashboard and other stations) and takes 15-35 s, so the Microsoft backend gets fewer.
+constexpr uint32_t SNAPSHOT_HOLD_AFTER_UPLOAD_MS = 45000;
 constexpr uint32_t METRICS_INTERVAL_MS   = USE_POWER_AUTOMATE ? 5 * 60 * 1000 : 60 * 1000;   // push chip health
 constexpr uint32_t UPLOAD_RETRY_MS       = 5 * 1000;
 constexpr uint32_t CONFIG_ERROR_RETRY_MS = 60 * 1000;      // setup problems (wrong token, not public)
@@ -56,9 +57,13 @@ constexpr int      LOW_BATTERY_PERCENT      = 10;     // warn on screen at and b
 // Too low to start (measured at power-on, before the screen and radios load it): the
 // battery screen shows and the board sleeps, checking for a charger, until it's back above
 // START_RESUME_VOLTS (or a charger is plugged in: USB then powers everything).
-constexpr float    START_MIN_VOLTS          = 3.30f;  // about 3% resting
-constexpr float    START_RESUME_VOLTS       = 3.45f;  // about 5% resting
+constexpr float    START_MIN_VOLTS          = 3.30f;  // 0% resting
+constexpr float    START_RESUME_VOLTS       = 3.45f;  // 5% resting
 constexpr uint32_t DEAD_SHOW_MS             = 4000;   // how long the empty battery shows
+// Running: 0% is START_MIN_VOLTS resting. At 0% on battery (or a reading under load below
+// EMPTY_FLOOR_VOLTS) it saves everything, shows the empty battery and goes to the sleep
+// above, instead of browning out in the middle of a flash write.
+constexpr float    EMPTY_FLOOR_VOLTS        = 3.15f;
 constexpr uint32_t DEAD_RECHECK_S           = 30;     // asleep: look for a charger this often
 
 // ---- Optional parts ---------------------------------------------------------------------

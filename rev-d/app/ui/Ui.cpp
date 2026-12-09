@@ -37,6 +37,7 @@ Orientation g_refused = Orientation::Landscape;       // a turn the display said
 bool        g_anyRefused = false;
 uint32_t    g_turnedAt = 0;
 int         g_lowWarned = 101;            // lowest low-battery warning given this discharge
+ChargeState g_chargeShown = ChargeState::Unknown;   // last plugged-in/unplugged announced
 std::string g_heldScan;                   // scanned before anyone signed on
 bool        g_stale[SCREEN_COUNT] = {};   // inventory changed while that screen was hidden
 
@@ -61,10 +62,12 @@ void refreshIfStale(ScreenId id) {
 }
 
 void warnLowBattery();
+void announceCharging();
 
 void everySecond(lv_timer_t*) {
   if (!g_ready) return;
   Chrome::refreshStatus();
+  announceCharging();
   warnLowBattery();
   switch (g_current) {
     case ScreenId::Settings:  SettingsScreen::tick(); break;
@@ -119,6 +122,28 @@ void updatePower(uint32_t inactive) {
   }
 }
 
+// Plugged in or unplugged: like a phone, light the screen, buzz and say so. Also right after the
+// restart that plugging in causes on this board: it comes back already "Charging".
+void announceCharging() {
+  const BatteryStatus b = Power::battery();
+  const ChargeState was = g_chargeShown;
+  if (b.state == was || b.state == ChargeState::Unknown || b.state == ChargeState::NoBattery) return;
+  g_chargeShown = b.state;
+  const bool wasOnCharge = was == ChargeState::Charging || was == ChargeState::Full;
+  const std::string pct = b.percent >= 0 ? " · " + std::to_string(b.percent) + "%" : std::string();
+  if (b.state == ChargeState::Charging && !wasOnCharge) {
+    lv_display_trigger_activity(nullptr);
+    Haptics::play(Haptics::Effect::ToggleOn);
+    Chrome::toast("Charging" + pct);
+  } else if (b.state == ChargeState::Full && was == ChargeState::Charging) {
+    Chrome::toast("Fully charged");
+  } else if (b.state == ChargeState::Discharging && wasOnCharge) {
+    lv_display_trigger_activity(nullptr);
+    Haptics::play(Haptics::Effect::ToggleOff);
+    Chrome::toast("On battery" + pct);
+  }
+}
+
 // Low battery: a warning at 10% and at 5%, once each per discharge
 void warnLowBattery() {
   const BatteryStatus b = Power::battery();
@@ -128,7 +153,7 @@ void warnLowBattery() {
     if (step < g_lowWarned) {
       g_lowWarned = step;
       lv_display_trigger_activity(nullptr);       // light the screen so it's seen
-      Chrome::toast(step == 5 ? "Battery at 5%: plug in now" : "Battery low: plug in soon", true);
+      Chrome::toast(step == 5 ? "Battery at 5%: plug in now. It turns off at 0%" : "Battery low: plug in soon", true);
     }
   }
 }

@@ -1,6 +1,6 @@
 # Portable smart barcode terminal · Rev D
 
-This directory contains the ESP32-P4 terminal project. **The app is AVTF B.E.S.S. v2026.2:** see [app/README.md](app/README.md) for the screens, the design pipeline and how it stays fast; it builds with `firmware/build.sh bess <rev3_x|rev1_3>` and runs on a Mac with `make -C simulator/bess`. The repository root contains the earlier ESP32-S3 check-in station. Start with the [hardware report](docs/hardware.md) for the exact Waveshare model and the outstanding scanner, power and enclosure questions.
+This directory contains the ESP32-P4 terminal project. **The app is AVTF B.E.S.T. (Barcode Equipment Station Tracker) v2026.2:** see [app/README.md](app/README.md) for the screens, the design pipeline and how it stays fast; it builds with `firmware/build.sh bess <rev3_x|rev1_3>` and runs on a Mac with `make -C simulator/bess`. The repository root contains the earlier ESP32-S3 check-in station. Start with the [hardware report](docs/hardware.md) for the exact Waveshare model and the outstanding scanner, power and enclosure questions.
 
 | Engineering deliverable | Location |
 |---|---|

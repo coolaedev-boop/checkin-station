@@ -4,6 +4,7 @@
 #include "Battery.h"
 #include "Config.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -21,7 +22,7 @@ int g_failures = 0;
 
 // Resting voltage for a state of charge (the same curve the estimator inverts)
 float restingVolts(float soc) {
-  static const float V[] = {3.00f, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
+  static const float V[] = {START_MIN_VOLTS, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
   static const float P[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
   if (soc <= 0) return V[0];
   for (int i = 1; i < 12; ++i)
@@ -59,6 +60,7 @@ struct Run {
   BatteryEstimator est{mem};
   Cell             cell;
   bool             lowPower = false, lowPowerAuto = false;
+  bool             backlightSteps = true;
   int              autoOn = 0, autoOff = 0;
   // Runs for `ms`, calling check(status) after every sample
   template <class F>
@@ -66,7 +68,7 @@ struct Run {
     for (uint32_t end = cell.t + ms; cell.t < end;) {
       cell.advance(PowerHw::POLL_MS);
       // backlight dims and brightens every 90 s: +-25 mV steps that must not look like charging
-      const float step = (cell.t / 90000) % 2 ? 0.025f : 0.f;
+      const float step = backlightSteps && (cell.t / 90000) % 2 ? 0.025f : 0.f;
       est.update(cell.t, cell.plugged ? cell.volts() + noise() : cell.volts() + step + noise(), lowPower);
       const int a = est.autoLowPower(lowPower, lowPowerAuto);
       if (a > 0) { lowPower = lowPowerAuto = true; ++autoOn; }
@@ -144,7 +146,7 @@ int main() {
       estimate = st.minutesToFull;
     }
   });
-  CHECK(chargingAt && chargingAt - plugAt <= 60000, "charging seen after %lu ms", (unsigned long)(chargingAt - plugAt));
+  CHECK(chargingAt && chargingAt - plugAt <= 6000, "charging seen after %lu ms", (unsigned long)(chargingAt - plugAt));
   CHECK(fullAt != 0, "never Full");
   CHECK(falls == 0, "percent fell %d times while charging", falls);
   CHECK(r.lowPower && r.autoOff == 0, "manual Low Power Mode must stay on through a charge");
@@ -177,7 +179,7 @@ int main() {
   r.cell.plugged = false;
   uint32_t unplugAt = r.cell.t, offAt = 0;
   r.run(5 * 60 * 1000, [&](const BatteryStatus& st) { if (!offAt && st.state == ChargeState::Discharging) offAt = r.cell.t; });
-  CHECK(offAt && offAt - unplugAt <= 60000, "unplug seen after %lu ms", (unsigned long)(offAt - unplugAt));
+  CHECK(offAt && offAt - unplugAt <= 6000, "unplug seen after %lu ms", (unsigned long)(offAt - unplugAt));
   CHECK(r.est.status(true).minutesToFull == UINT32_MAX, "no time to full once unplugged");
   printf("unplugged: on battery after %lu s at %d%%\n", (unsigned long)((offAt - unplugAt) / 1000), r.est.status(true).percent);
 
@@ -191,6 +193,116 @@ int main() {
   worn.drainedPercent = BATTERY_RATED_CYCLES * 100.f;
   BatteryEstimator we(worn);
   CHECK(we.status(false).healthPercent == 80, "health at rated cycles %d", we.status(false).healthPercent);
+
+  // 9) Restart on battery (a power-key press): straight back to "On battery" at the same percent
+  {
+    Run a;
+    a.cell.soc = 60;
+    a.run(5 * 60 * 1000, [](const BatteryStatus&) {});
+    const int before = a.est.status(false).percent;
+    BatteryMemory saved = a.mem;
+    BatteryEstimator again(saved);
+    again.resume(a.cell.t + 1000, a.cell.volts(), false);
+    const BatteryStatus st = again.status(false);
+    CHECK(st.state == ChargeState::Discharging && abs(st.percent - before) <= 3, "restart on battery: %s %d%% (was %d%%)",
+          Power::stateText(st.state), st.percent, before);
+    printf("restart on battery: %s %d%% at once (was %d%%)\n", Power::stateText(st.state), st.percent, before);
+  }
+
+  // 10) Plugging in restarts this board: it comes back "Charging" at once, from the same percent,
+  //     and the percent never drops; also after unplugging while it was off
+  {
+    Run a;
+    a.cell.soc = 40;
+    a.run(5 * 60 * 1000, [](const BatteryStatus&) {});
+    const int before = a.est.status(false).percent;
+    a.cell.plugged = true;                     // the restart: the new run starts on the charger
+    Run b;
+    b.mem = a.mem;
+    b.cell = a.cell;
+    b.est.resume(b.cell.t, b.cell.volts(), false);
+    BatteryStatus st = b.est.status(false);
+    CHECK(st.state == ChargeState::Charging && st.percent == before, "after the plug-in restart: %s %d%% (was %d%%)",
+          Power::stateText(st.state), st.percent, before);
+    int drops = 0, prevPct = st.percent;
+    b.run(20 * 60 * 1000, [&](const BatteryStatus& x) {
+      if (x.percent < prevPct) ++drops;
+      prevPct = x.percent;
+      if (x.state != ChargeState::Charging) ++drops;
+    });
+    CHECK(drops == 0, "after resuming the charge: %d drops or state changes", drops);
+    printf("plug-in restart: %s %d%% at once (was %d%%), %d%% after 20 min\n", Power::stateText(st.state), st.percent,
+           before, b.est.status(false).percent);
+
+    // unplugged while it was off: resting higher than last time, but no charger's push
+    b.cell.plugged = false;
+    Run c;
+    c.mem = b.mem;
+    c.cell = b.cell;
+    c.est.resume(c.cell.t + 60000, c.cell.volts(), false);
+    st = c.est.status(false);
+    CHECK(st.state != ChargeState::Charging, "unplugged while off came back as %s", Power::stateText(st.state));
+  }
+
+  // 11) Run down to empty: 0% and empty() at the bottom, not before; then a charge clears it
+  {
+    Run a;
+    a.cell.soc = 12;
+    uint32_t emptyAt = 0;
+    for (int i = 0; i < 3 * 3600 / 2 && !emptyAt; ++i) {   // until it says empty: then it shuts down
+      a.run(2000, [](const BatteryStatus&) {});
+      if (a.est.empty()) emptyAt = a.cell.t;
+    }
+    const bool early = a.cell.soc > 3;
+    CHECK(emptyAt && !early, "empty at soc %.1f (seen %d)", a.cell.soc, emptyAt != 0);
+    CHECK(a.est.status(false).percent == 0, "0%% when empty: %d", a.est.status(false).percent);
+    a.mem.emptyShutdown = 1;                   // what Power saves as it shuts down
+    const float off = a.cell.volts() + 0.08f;  // load gone: it recovers a little, still no start
+    CHECK(!BatteryEstimator::canStartAfterEmpty(a.mem, off), "starts again empty: %.3f V, last %.3f V, cell %.1f%%", off,
+          a.mem.lastRestVolts, a.cell.soc);
+    a.cell.plugged = true;
+    CHECK(BatteryEstimator::canStartAfterEmpty(a.mem, a.cell.volts()), "won't start on a charger (%.2f V, last %.2f V)",
+          a.cell.volts(), a.mem.lastRestVolts);
+    Run b;
+    b.mem = a.mem;
+    b.cell = a.cell;
+    b.est.resume(b.cell.t, b.cell.volts(), false);
+    b.run(60 * 1000, [](const BatteryStatus&) {});
+    CHECK(b.mem.emptyShutdown == 0 && b.est.status(false).state == ChargeState::Charging, "charging after empty: flag %d",
+          b.mem.emptyShutdown);
+    printf("empty: shut down at cell %.1f%%; on a charger it starts and charges\n", a.cell.soc);
+  }
+
+  // 13) Started while already on a slow charger (a computer's USB port): no plug-in to see,
+  //     the cell creeps up a few mV a minute. Charging within 20 minutes.
+  {
+    Run a;
+    a.cell.soc = 12;
+    a.cell.plugged = true;
+    a.cell.chargeA = 0.3f;
+    uint32_t seenAt = 0;
+    a.run(30 * 60 * 1000, [&](const BatteryStatus& x) { if (!seenAt && x.state == ChargeState::Charging) seenAt = a.cell.t; });
+    CHECK(seenAt && seenAt <= 20 * 60 * 1000, "slow charger seen after %lu s", (unsigned long)(seenAt / 1000));
+    printf("started on a slow charger: charging seen after %lu min\n", (unsigned long)(seenAt / 60000));
+  }
+  // ...and on battery, the screen going off (the load drops, the cell recovers) is not a charger
+  {
+    Run a;
+    a.cell.soc = 50;
+    a.run(10 * 60 * 1000, [](const BatteryStatus&) {});
+    a.backlightSteps = false;                    // just this one drop
+    a.cell.loadA = 0.3f;                         // less load: +22 mV at once, then it keeps falling slowly
+    int wrong = 0;
+    a.run(40 * 60 * 1000, [&](const BatteryStatus& x) {
+      if (x.state == ChargeState::Charging && !wrong && getenv("TRACE2")) printf("  wrong at t+%lu s: %s soc %.2f\n", (unsigned long)(a.cell.t / 1000), Power::stateText(x.state), a.cell.soc);
+      if (x.state == ChargeState::Charging) ++wrong;
+    });
+    CHECK(wrong == 0, "load drop looked like charging %d times", wrong);
+  }
+
+  // 12) The older battery file (v3) is still read by Power: its layout must not have moved
+  CHECK(offsetof(BatteryMemory, lastRestVolts) == BATTERY_MEMORY_V3_SIZE, "v3 prefix is %zu bytes",
+        offsetof(BatteryMemory, lastRestVolts));
 
   printf(g_failures ? "%d FAILED\n" : "battery_test: all passed\n", g_failures);
   return g_failures ? 1 : 0;

@@ -60,6 +60,11 @@ bool lowPower();
 bool lowPowerAutomatic();         // on because the battery got low, not because someone chose it
 bool lastChangeAutomatic();       // the last switch on or off was the battery's doing
 void setLowPower(bool on);        // from Settings
+
+// At power-on, before the screen: it shut itself down with an empty battery and hasn't had a
+// charge since (volts as measured then, nothing big running). The firmware then shows the empty
+// battery and sleeps until a charger comes, instead of starting.
+bool mustStayOff(float volts);
 }  // namespace Power
 
 // Board side of Power (firmware: Device.cpp, simulator: sim_services.cpp).
@@ -68,6 +73,9 @@ constexpr uint32_t POLL_MS = 2000;
 void  begin(void (*poll)());      // set up the battery ADC; call poll() every POLL_MS from a background task
 float cellVolts();                // battery voltage (averaged reading x divider); < 0 if the read failed
 void  setBacklight(int percent);
+// The battery is empty: show the empty battery and turn off (firmware: sleeps, looking for a
+// charger, and never returns). Called once, from the polling task, after everything is saved.
+void  shutDownEmpty(float volts);
 }  // namespace PowerHw
 
 // DRV2605L + LRA (see cad/README.md, Haptics). Silent no-ops when the driver isn't fitted.

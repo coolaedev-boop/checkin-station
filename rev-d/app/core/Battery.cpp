@@ -12,6 +12,10 @@ constexpr float    CLIMB_2MIN_V    = 0.008f;   // ...and still rising over the l
 constexpr float    FALL_5MIN_V     = -0.020f;
 constexpr float    FALL_2MIN_V     = -0.005f;
 constexpr float    FLAT_2MIN_V     = 0.004f;
+constexpr float    RAW_JUMP_V      = 0.080f;   // two readings in a row this far from the 8 s filter: plugged in / unplugged
+constexpr float    STEADY_5MIN_V   = 0.004f;   // a slow charger (a computer's USB port): this much per 5 min, twice running
+constexpr float    FULL_DROP_V     = 0.040f;   // charged and held flat by the charger: unplugged at this drop
+constexpr float    BOOT_CHARGER_V  = 0.060f;   // at power-on, this much above the last resting voltage: on a charger
 constexpr uint32_t SETTLE_MS       = 120000;   // Unknown until this long after the battery is seen
 constexpr uint32_t SAVE_EVERY_MS   = 10 * 60 * 1000;
 constexpr uint32_t CHARGE_SETTLE_MS = 3 * 60 * 1000;   // before saying how long a charge will take
@@ -28,8 +32,8 @@ float approach(float current, float target, uint32_t dtMs, float tauMs) {
 }
 }  // namespace
 
-int BatteryEstimator::percentFor(float v) {   // resting LiPo voltage -> charge, 3.0 V empty, 4.2 V full
-  static const float V[] = {3.00f, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
+int BatteryEstimator::percentFor(float v) {   // resting LiPo voltage -> charge, START_MIN_VOLTS empty, 4.2 V full
+  static const float V[] = {START_MIN_VOLTS, 3.45f, 3.68f, 3.74f, 3.77f, 3.79f, 3.82f, 3.87f, 3.92f, 3.98f, 4.06f, 4.20f};
   static const int   P[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
   if (v <= V[0]) return 0;
   for (int i = 1; i < 12; ++i)
@@ -55,8 +59,48 @@ float BatteryEstimator::delta(int back) const {
   return hist_[now] - hist_[then];
 }
 
+// A slow charger moves the cell only a few mV a minute, under the 5-minute test. On battery
+// the voltage can only recover after the load drops (the screen going off), and that comes
+// at once and then levels off; a charge keeps rising in every stretch.
+// Averages over each 5 minutes, so a load that comes and goes (sync, the screen) cancels out.
+bool BatteryEstimator::steadyClimb() const {
+  if (slowCount_ < SLOW_HISTORY) return false;
+  auto mean = [&](int from) {                   // the 5 one-minute samples from `from` back
+    float sum = 0;
+    for (int i = from; i < from + 5; ++i) sum += slowHist_[(slowHead_ - 1 - i + 2 * SLOW_HISTORY) % SLOW_HISTORY];
+    return sum / 5.f;
+  };
+  const float now = mean(0), before = mean(5), first = mean(10);
+  return now - before >= STEADY_5MIN_V && before - first >= STEADY_5MIN_V;
+}
+
 float BatteryEstimator::chargeMinPerPercent() const {
   return mem_.chargeMinPerPercent > 0 ? mem_.chargeMinPerPercent : float(BATTERY_MAH) / BATTERY_CHARGE_MA * 60.f / 100.f;
+}
+
+float BatteryEstimator::restVolts(bool lowPower) const {
+  if (state_ == ChargeState::Charging) return slow_ - CHARGE_OFFSET_V;
+  if (state_ == ChargeState::Full) return slow_;
+  return slow_ + loadSagVolts(lowPower);
+}
+
+void BatteryEstimator::resume(uint32_t nowMs, float v, bool lowPower) {
+  if (v < NO_BATTERY_V || mem_.lastPercent < 0 || mem_.lastRestVolts <= 0) return;   // nothing to go on: measure
+  update(nowMs, v, lowPower);                   // the first sample: filters start here, state Unknown
+  const int last = mem_.lastPercent > 100 ? 100 : mem_.lastPercent;
+  if (v - mem_.lastRestVolts >= BOOT_CHARGER_V) {             // pushed up since: a charger
+    setState(ChargeState::Charging);
+    chargeFromPct_ = shown_ = last;
+  } else if (ChargeState(mem_.lastState) == ChargeState::Full && v >= FULL_V - 0.03f) {
+    setState(ChargeState::Full);
+    shown_ = 100;
+  } else {
+    const int raw = percentFor(v + loadSagVolts(lowPower));
+    if (raw - last <= 10 && last - raw <= 10) {                // same battery, about where it was
+      setState(ChargeState::Discharging);
+      shown_ = raw < last ? raw : last;
+    }                                                          // else: changed while off: measure as usual
+  }
 }
 
 void BatteryEstimator::setState(ChargeState s) {
@@ -85,20 +129,36 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
     anchorPct_ = -1;
     return false;
   }
+  float step = 0, stepSlow = 0;                 // this reading against the filters: a plug in shows here first
   if (fast_ == 0) {                             // first sample of this battery
     fast_ = slow_ = v;
     state_ = ChargeState::Unknown;
     startMs_ = histMs_ = nowMs;
     histCount_ = histHead_ = 0;
+    slowMs_ = nowMs;
+    slowCount_ = slowHead_ = 0;
   } else {
+    step  = v - fast_;
+    stepSlow = v - slow_;
     fast_ = approach(fast_, v, dt, 8000.f);
     slow_ = approach(slow_, v, dt, 60000.f);
   }
+  upRun_   = step >= RAW_JUMP_V ? upRun_ + 1 : 0;
+  // charged, the charger holds the cell flat: a smaller drop below the slow filter is enough
+  downRun_ = (state_ == ChargeState::Full ? stepSlow <= -FULL_DROP_V : step <= -RAW_JUMP_V) ? downRun_ + 1 : 0;
+  const bool pluggedIn = upRun_ >= 2, unplugged = downRun_ >= 2;
   if (histCount_ == 0 || nowMs - histMs_ >= 10000) {
     histMs_ = nowMs;
     hist_[histHead_] = fast_;
     histHead_ = (histHead_ + 1) % HISTORY;
     if (histCount_ < HISTORY) ++histCount_;
+  }
+
+  if (slowCount_ == 0 || nowMs - slowMs_ >= 60000) {
+    slowMs_ = nowMs;
+    slowHist_[slowHead_] = slow_;                // the 60 s filter: noise would hide a few mV a minute
+    slowHead_ = (slowHead_ + 1) % SLOW_HISTORY;
+    if (slowCount_ < SLOW_HISTORY) ++slowCount_;
   }
 
   bool save = false;
@@ -110,15 +170,15 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
   const bool  falling = d5 <= FALL_5MIN_V && d2 <= FALL_2MIN_V;
   switch (state_) {
     case ChargeState::Unknown:
-      if (jumpUp || climbing) setState(ChargeState::Charging);
+      if (jumpUp || climbing || pluggedIn) setState(ChargeState::Charging);
       else if (nowMs - startMs_ >= SETTLE_MS)
         setState(fast_ >= FULL_V && fabsf(d2) <= FLAT_2MIN_V ? ChargeState::Full : ChargeState::Discharging);
       break;
     case ChargeState::Discharging:
-      if (jumpUp || climbing) setState(ChargeState::Charging);
+      if (jumpUp || climbing || pluggedIn || steadyClimb()) setState(ChargeState::Charging);
       break;
     case ChargeState::Charging:
-      if (jumpDown || falling) {
+      if (jumpDown || falling || unplugged) {
         setState(ChargeState::Discharging);
       } else {
         if (!cvSince_ && fast_ >= FULL_V) cvSince_ = nowMs;   // topping up now
@@ -137,7 +197,7 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
       }
       break;
     case ChargeState::Full:
-      if (jumpDown || (fast_ < FULL_V - 0.1f && falling)) setState(ChargeState::Discharging);
+      if (jumpDown || unplugged || (fast_ < FULL_V - 0.1f && falling)) setState(ChargeState::Discharging);
       else if (d2 >= CLIMB_2MIN_V && fast_ < FULL_V) setState(ChargeState::Charging);
       break;
     case ChargeState::NoBattery: break;
@@ -164,6 +224,28 @@ bool BatteryEstimator::update(uint32_t nowMs, float v, bool lowPower) {
     const int raw = percentFor(rest);
     if (shown_ < 0 || state_ == ChargeState::Unknown) shown_ = raw;
     else if (state_ == ChargeState::Discharging) shown_ = raw < shown_ ? raw : shown_;
+  }
+
+  // ---- Empty: 0% resting, or a reading under load that low, for three samples in a row ----
+  const bool atEmpty = state_ == ChargeState::Discharging &&
+                       (fast_ + loadSagVolts(lowPower) <= START_MIN_VOLTS || v < EMPTY_FLOOR_VOLTS);
+  lowRun_ = atEmpty ? lowRun_ + 1 : 0;
+  if (lowRun_ >= 3) shown_ = 0;
+  if (mem_.emptyShutdown && (state_ == ChargeState::Charging || state_ == ChargeState::Full ||
+                             (state_ == ChargeState::Discharging && restVolts(lowPower) >= START_RESUME_VOLTS))) {
+    mem_.emptyShutdown = 0;                     // charged since: starts normally again
+    save = true;
+  }
+
+  // ---- Last seen, for a restart ----------------------------------------------------------
+  if ((state_ == ChargeState::Discharging || state_ == ChargeState::Charging || state_ == ChargeState::Full) &&
+      shown_ >= 0 && (shown_ != savedPct_ || state_ != savedState_)) {
+    savedPct_ = shown_;
+    savedState_ = state_;
+    mem_.lastPercent = int8_t(shown_);
+    mem_.lastState = uint8_t(state_);
+    mem_.lastRestVolts = restVolts(lowPower);
+    save = true;
   }
 
   // ---- Wear, lifetime and drain rate (on battery only) ------------------------------------

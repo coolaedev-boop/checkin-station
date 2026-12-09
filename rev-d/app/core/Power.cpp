@@ -8,6 +8,7 @@
 #include <mutex>
 #include <stdio.h>
 #include <string>
+#include <string.h>
 
 namespace {
 std::mutex        g_mutex;                       // the estimator and its memory
@@ -17,13 +18,27 @@ std::atomic<bool> g_lowPower{false}, g_lowPowerAuto{false}, g_lastAuto{false};
 
 std::string memoryPath() { return std::string(Platform::dataDir()) + "/battery.bin"; }
 
-void load() {
+bool readMemory(BatteryMemory& out) {            // also takes the older, shorter file
   FILE* f = fopen(memoryPath().c_str(), "rb");
-  if (!f) return;
+  if (!f) return false;
   BatteryMemory m;
-  if (fread(&m, 1, sizeof(m), f) == sizeof(m) && m.magic == BatteryMemory::MAGIC) g_mem = m;
+  const size_t n = fread(&m, 1, sizeof(m), f);
   fclose(f);
+  if (n == sizeof(m) && m.magic == BatteryMemory::MAGIC) {
+    out = m;
+    return true;
+  }
+  if (n == BATTERY_MEMORY_V3_SIZE && m.magic == BatteryMemory::MAGIC_V3) {
+    BatteryMemory fresh;                         // the new fields start empty
+    memcpy(static_cast<void*>(&fresh), &m, BATTERY_MEMORY_V3_SIZE);
+    fresh.magic = BatteryMemory::MAGIC;
+    out = fresh;
+    return true;
+  }
+  return false;
 }
+
+void load() { readMemory(g_mem); }
 
 void save(const BatteryMemory& m) {              // write then rename: a power cut keeps the old file
   const std::string path = memoryPath(), tmp = path + ".tmp";
@@ -41,14 +56,23 @@ void setMode(bool on, bool automatic) {          // with g_mutex held
   g_mem.lowPowerAuto = on && automatic;
 }
 
+std::atomic<bool> g_shuttingDown{false};
+
 void poll() {                                    // PowerHw calls this every POWER_POLL_MS
+  if (g_shuttingDown) return;
   const float volts = PowerHw::cellVolts();
   BatteryMemory copy;
-  bool dirty;
+  bool dirty, empty;
   int  action;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     dirty  = g_est.update(Platform::millis(), volts, g_lowPower);
+    empty  = g_est.empty();
+    if (empty) {
+      g_mem.emptyShutdown = 1;                   // starts again only once it has had some charge
+      g_mem.lastPercent = 0;
+      dirty = true;
+    }
     action = g_est.autoLowPower(g_lowPower, g_lowPowerAuto);
     if (action) {
       setMode(action > 0, true);
@@ -58,7 +82,20 @@ void poll() {                                    // PowerHw calls this every POW
     copy = g_mem;
   }
   if (action) BESS_LOG("power", "Low Power Mode %s automatically", action > 0 ? "on" : "off");
+  {
+    static ChargeState logged = ChargeState::Unknown;   // only this task writes it
+    const BatteryStatus b = Power::battery();
+    if (b.state != logged) {
+      logged = b.state;
+      BESS_LOG("power", "%s, %d%% (%.3f V)", Power::stateText(b.state), b.percent, volts);
+    }
+  }
   if (dirty) save(copy);
+  if (empty) {                                   // like a phone at 0%: everything is saved, turn off
+    g_shuttingDown = true;
+    BESS_LOG("power", "battery empty (%.2f V): shutting down", volts);
+    PowerHw::shutDownEmpty(volts);
+  }
 }
 }  // namespace
 
@@ -71,8 +108,19 @@ void Power::begin() {
     g_lastAuto = g_lowPowerAuto.load();
     BESS_LOG("power", "battery memory: %.1f cycles, %lu h on battery, Low Power Mode %s", g_mem.drainedPercent / 100.f,
              static_cast<unsigned long>(g_mem.secondsOnBattery / 3600), g_lowPower ? "on" : "off");
+    // Pick up where it was: straight back to "Charging" after the restart that plugging in causes
+    const float volts = PowerHw::cellVolts();
+    g_est.resume(Platform::millis(), volts, g_lowPower);
+    const BatteryStatus b = g_est.status(g_lowPower);
+    BESS_LOG("power", "battery %.2f V, last %d%% at %.2f V: %s %d%%", volts, g_mem.lastPercent, g_mem.lastRestVolts,
+             Power::stateText(b.state), b.percent);
   }
   PowerHw::begin(poll);
+}
+
+bool Power::mustStayOff(float volts) {
+  BatteryMemory m;
+  return readMemory(m) && m.emptyShutdown && !BatteryEstimator::canStartAfterEmpty(m, volts);
 }
 
 BatteryStatus Power::battery() {

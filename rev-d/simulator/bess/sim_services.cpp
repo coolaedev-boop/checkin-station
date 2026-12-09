@@ -71,6 +71,9 @@ void PowerHw::begin(void (*poll)()) {
 }
 float PowerHw::cellVolts() { return Sim::batteryVolts.load(); }
 void  PowerHw::setBacklight(int percent) { Sim::backlight = percent; }
+void  PowerHw::shutDownEmpty(float volts) {   // the board shows the empty battery and sleeps; here it just says so
+  BESS_LOG("power", "simulated shutdown: battery empty at %.2f V", volts);
+}
 
 // ---- Camera: a synthetic picture of a real barcode (Sim::cameraCode), drawn upright and
 // turned the way the real sensor's picture is, then through the real CameraFeed/ZXing path.

@@ -241,7 +241,7 @@ std::string batteryLine(const BatteryStatus& b) {
       break;
     case ChargeState::Full:        s = "Charged"; break;
     case ChargeState::Discharging:
-      s = "On battery" + (b.minutesLeft == UINT32_MAX ? std::string() : " · " + about(b.minutesLeft) + " left");
+      s = (b.percent >= 0 && b.percent <= LOW_BATTERY_PERCENT ? "Low battery" : "On battery") + (b.minutesLeft == UINT32_MAX ? std::string() : " · " + about(b.minutesLeft) + " left");
       break;
     case ChargeState::NoBattery:   s = "No battery: running on USB"; break;
     case ChargeState::Unknown:     s = "Measuring"; break;

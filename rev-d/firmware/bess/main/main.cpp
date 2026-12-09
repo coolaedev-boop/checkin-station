@@ -88,7 +88,9 @@ esp_lv_adapter_rotation_t adapterRotation(Orientation o) { return esp_lv_adapter
 // Like a phone: if the battery can't run the OS, show an empty battery, then sleep and check for
 // a charger every DEAD_RECHECK_S without lighting the screen. A charger lets it start at once:
 // USB powers the board directly (the battery then only charges). Survives deep sleep only:
-// pressing POWER (a real power cut) starts over with the battery screen.
+// pressing POWER (a real power cut) starts over with the battery screen. Running, it ends up
+// here too: at 0% Power saves everything and calls PowerHw::shutDownEmpty() (below), and the
+// flag it saves keeps a power cut from starting it again on an empty battery.
 namespace {
 RTC_NOINIT_ATTR uint32_t s_deadMagic;
 RTC_NOINIT_ATTR float    s_deadVolts;
@@ -110,6 +112,8 @@ void backlightPinOff() {                      // held low through deep sleep
   gpio_set_level(BSP_LCD_BACKLIGHT, 0);
 }
 
+// volts: the reading a charger's push is measured from; 0 = take the first check's reading (after
+// running, the cell recovers a little once the load is gone, which must not look like a charger)
 [[noreturn]] void sleepUntilCharger(float volts) {
   ESP_LOGW(TAG, "battery %.2f V: too low to start; checking for a charger every %lu s", volts,
            (unsigned long)DEAD_RECHECK_S);
@@ -124,6 +128,19 @@ void backlightPinOff() {                      // held low through deep sleep
   esp_deep_sleep_start();
 }
 }  // namespace
+
+void PowerHw::shutDownEmpty(float volts) {             // the power task, everything already saved
+  Haptics::play(Haptics::Effect::Sleep);
+  if (esp_lv_adapter_lock(-1) == ESP_OK) {
+    DeadBatteryScreen::show(false);
+    esp_lv_adapter_unlock();
+  }
+  bsp_display_brightness_set(60);
+  vTaskDelay(pdMS_TO_TICKS(DEAD_SHOW_MS));
+  bsp_display_brightness_set(0);
+  ESP_LOGW(TAG, "battery empty (%.2f V under load): off until a charger", volts);
+  sleepUntilCharger(0);
+}
 
 bool Display::setOrientation(Orientation o) {           // LVGL task, lock held
   lv_display_t* disp = lv_display_get_default();
@@ -179,7 +196,9 @@ extern "C" void app_main() {
   s_deadMagic = 0;
   const float volts = startupVolts();
   bool charger = false;
-  if (recheck) {
+  if (recheck && s_deadVolts <= 0) {                      // first check after shutting down: the baseline
+    if (volts < START_RESUME_VOLTS) sleepUntilCharger(volts);
+  } else if (recheck) {
     charger = volts - s_deadVolts >= 0.06f;               // a charger's push since the last check
     if (!BatteryEstimator::canStartNow(s_deadVolts, volts)) sleepUntilCharger(volts);   // back to sleep, screen dark
     ESP_LOGI(TAG, "battery %.2f V: %s", volts, charger ? "charger found, starting" : "recovered, starting");
@@ -207,7 +226,10 @@ extern "C" void app_main() {
   // Not bsp_display_lock(): BSP 1.0.4 returns esp_lv_adapter_lock()'s esp_err_t as a bool, so it
   // says "false" exactly when it got the lock (ESP_OK is 0), and the lock is then never released.
   bool deadShown = false;
-  if (!charger && BatteryEstimator::tooLowToStart(volts)) {
+  // Shut itself down empty last time and not charged since (a press of POWER is a real power cut)
+  const bool stayOff = !charger && !recheck && Power::mustStayOff(volts);
+  if (stayOff) ESP_LOGW(TAG, "battery %.2f V: shut down empty and not charged since", volts);
+  if (!charger && (BatteryEstimator::tooLowToStart(volts) || stayOff)) {
     if (esp_lv_adapter_lock(-1) == ESP_OK) {
       DeadBatteryScreen::show(false);
       esp_lv_adapter_unlock();

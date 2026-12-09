@@ -36,6 +36,26 @@ Use millimetres. Photograph each datum and record part number, revision, instrum
 | Switch and speaker | Provisional bore 12.2, head recess 16.2. | Actual panel cutout, shoulder, thread/nut depth, throw in each state, terminal plus wire projection, speaker grille area, driver diameter/depth and wire path. |
 | Lanyard and shell | Brief describes two approximately 4 mm openings and a reinforced bridge. | Bridge cross section, edge radii, cord diameter, clearance to cable and board, fastener engagement, assembled mass and center of gravity. Validate load path on PETG prototype and repeat on final PA12 material. |
 
+## Power: plugging in USB-C restarts the board
+
+**Cause (from the schematic, 2026-12-09).** On battery, the 5 V rail (`VCC_5V`) comes from U17, a boost converter on the cell. Plugging in USB switches that boost off through Q5 (BSS138, gate on `VCC'_5V` through R67 1 kΩ). Q5 turns on when USB has risen only to about 1.5 V, long before USB can carry the board. For that gap the rail has only about 1 µF on `VCC_5V`/`Boost_5V` and 10 µF on `Core_5V`. Under the board's roughly 0.4 A load, those drain in microseconds, so the 3.3 V buck (MP1658, U2) drops out and the P4 restarts. The power-key latch U20 runs from the same rail, so it can lose its state too. Unplugging has the same gap the other way: the boost has to soft-start again. The CH343 is not the cause: it runs from `ESP_3V3`, and a wall charger never toggles DTR/RTS.
+
+Firmware can't stop the reset. What it does now (core/Battery.cpp, core/Power.cpp, main.cpp):
+
+- **After a restart it picks up where it left off.** The battery's last state is saved: percent, resting voltage, and whether it was charging or charged. A charger's push on the cell since then (+60 mV) means it comes back already **Charging** at the same percent, with no 2-minute "Measuring".
+- **Queued check-ins survive the restart.** The upload queue is on flash (`/data/pending.jsonl`).
+- **Plugging in and unplugging are seen within about 4 s.** The screen lights, the device buzzes, and it shows "Charging · 47%" or "On battery · 47%".
+- **At 0% it shuts down cleanly** instead of browning out mid-write. It saves, shows the empty battery, then sleeps and checks for a charger every 30 s. A press of POWER won't start it again on an empty cell; a charger will.
+
+**Fix: hold-up capacitor (no board soldering).** Put a 1000 µF, 6.3–10 V, low-ESR capacitor across header **pin 3 (5 V, `VCC_5V`)** and **pin 5 (GND)**, with + on pin 3. It holds the rail up while USB takes over: about 2.5 ms at 0.4 A before the rail falls 1 V.
+- Solder it onto the same 2 × 3 header block as the haptics wiring (cad/README.md, Haptics).
+- A polymer type (8 × 8 mm or lower) fits best beside the battery bay. Dry-fit it first.
+- Parts: [Amazon search: 1000uF 6.3V polymer capacitor](https://www.amazon.com/s?k=1000uF+6.3V+polymer+capacitor) or [low-ESR electrolytic](https://www.amazon.com/s?k=1000uF+10V+low+esr+capacitor).
+
+Check: with the app running on battery, plug in and unplug 10 times. Uptime in Settings must keep counting, and telemetry `resetReason` must not change.
+
+**Fix B (SMD rework, more robust):** add 10 µF from Q5's gate to GND. With R67 this delays the boost switch-off about 5–10 ms, until USB is fully up; the two ideal-diode switches (Q4, Q7) then hand over with no gap. Unplugging still relies on the boost's soft-start, so the header capacitor helps there too.
+
 ## Risk register and physical validation gates
 
 | Priority | Failure and consequence | Evidence required to close |

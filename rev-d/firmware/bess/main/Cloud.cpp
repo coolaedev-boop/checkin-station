@@ -210,15 +210,53 @@ std::string urlEncode(const std::string& s) {
   return out;
 }
 
+bool writeFile(const std::string& path, const void* data, size_t len);
+
+// The queue is kept on flash too (one JSON body per line), so a restart or a power cut
+// (plugging in USB restarts this board; an empty battery shuts it down) never loses a
+// check-in that hadn't uploaded yet. Each body keeps its requestId, so a replay is harmless.
+std::string pendingPath() { return std::string(Platform::dataDir()) + "/pending.jsonl"; }
+bool g_pendingLoaded = false;
+
+void loadPending() {                                     // with g_mutex held, once
+  if (g_pendingLoaded) return;
+  g_pendingLoaded = true;
+  FILE* f = fopen(pendingPath().c_str(), "rb");
+  if (!f) return;
+  std::deque<std::string> saved;
+  std::string line;
+  for (int c; (c = fgetc(f)) != EOF;) {
+    if (c != '\n') line += char(c);
+    else if (!line.empty()) saved.push_back(std::move(line)), line.clear();
+  }
+  fclose(f);
+  if (!line.empty() && line.back() == '}') saved.push_back(std::move(line));   // last line cut short: dropped
+  while (saved.size() > MAX_PENDING) saved.pop_front();
+  for (auto& b : g_pending) saved.push_back(std::move(b));                    // anything queued before this
+  g_pending.swap(saved);
+  if (!g_pending.empty()) ESP_LOGI(TAG, "%u queued event(s) from before the restart", unsigned(g_pending.size()));
+}
+
+void savePending() {                                     // with g_mutex held
+  std::string all;
+  for (const auto& b : g_pending) all += b + "\n";
+  const std::string path = pendingPath();
+  if (all.empty()) remove(path.c_str());
+  else if (!writeFile(path, all.data(), all.size())) ESP_LOGW(TAG, "couldn't save the queue");
+}
+
 void queue(std::string body) {
   std::lock_guard<std::mutex> lock(g_mutex);
+  loadPending();
   if (g_pending.size() >= MAX_PENDING) g_pending.pop_front();
   g_pending.push_back(std::move(body));
+  savePending();
   ++g_eventSeq;
 }
 
 bool peekPending(std::string& out) {
   std::lock_guard<std::mutex> lock(g_mutex);
+  loadPending();
   if (g_pending.empty()) return false;
   out = g_pending.front();
   return true;
@@ -226,11 +264,15 @@ bool peekPending(std::string& out) {
 
 void popPending(const std::string& uploaded) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  if (!g_pending.empty() && g_pending.front() == uploaded) g_pending.pop_front();
+  if (!g_pending.empty() && g_pending.front() == uploaded) {
+    g_pending.pop_front();
+    savePending();
+  }
 }
 
 bool queueEmpty() {
   std::lock_guard<std::mutex> lock(g_mutex);
+  loadPending();
   return g_pending.empty();
 }
 
@@ -358,6 +400,8 @@ bool elapsed(uint32_t now, uint32_t since, uint32_t waitMs) { return now - since
 bool isSetupProblem(CloudLink l) { return l == CloudLink::SignInWall || l == CloudLink::BadToken; }
 
 void netTask(void*) {
+  uint32_t lastAcceptedUpload = 0;
+  bool snapshotHold = false;
   uint32_t uploadFrom = 0, uploadWait = 0, syncFrom = 0, syncWait = 0, metricsFrom = 0, metricsWait = 0;
   uint32_t photoFrom = 0, photoWait = 0, photosLeft = 0;   // photos still to fetch after the last sync
   bool timeStarted = false;
@@ -375,6 +419,7 @@ void netTask(void*) {
     const bool     lowPower = Power::lowPower();
 
     // 1) Upload queued events/projects, oldest first, one per pass
+    if (snapshotHold && elapsed(now, lastAcceptedUpload, SNAPSHOT_HOLD_AFTER_UPLOAD_MS)) snapshotHold = false;
     const bool uploadDue = elapsed(now, uploadFrom, uploadWait);
     std::string body;
     const bool hasPending = uploadDue ? peekPending(body) : !queueEmpty();
@@ -382,6 +427,10 @@ void netTask(void*) {
       const ScriptReply reply = callScript("POST", backendUrl(), body);
       setReply(reply);
       uploadFrom = Platform::millis();
+      if (USE_POWER_AUTOMATE && reply.link == CloudLink::Ok) {
+        lastAcceptedUpload = uploadFrom;
+        snapshotHold = true;
+      }
       if (reply.link == CloudLink::Ok || reply.link == CloudLink::Rejected) {   // retrying can't fix bad data
         popPending(body);
         uploadWait = 0;
@@ -392,7 +441,7 @@ void netTask(void*) {
     // 2) Sync only with an empty queue, so Sheets already has our latest events; then photos.
     //    Low Power Mode: every 15 minutes, a couple of photos at a time and no catching up.
     //    Events still upload straight away (step 1): they're the data that matters.
-    else if (!hasPending && (g_syncRequested.exchange(false) ||
+    else if (!hasPending && !snapshotHold && (g_syncRequested.exchange(false) ||
                              elapsed(now, syncFrom, lowPower && syncWait == SYNC_INTERVAL_MS ? LOW_POWER_SYNC_MS : syncWait))) {
       const SyncResult result = pullSnapshot();
       syncFrom = Platform::millis();
@@ -473,6 +522,7 @@ void Cloud::requestSync() { g_syncRequested = true; }
 CloudStatus Cloud::status() {
   const NetworkStatus n = Network::status();
   std::lock_guard<std::mutex> lock(g_mutex);
+  loadPending();
   CloudStatus s    = g_status;
   s.wifiConnected  = n.state == NetworkState::Connected;
   s.wifiRssi       = n.rssi;
