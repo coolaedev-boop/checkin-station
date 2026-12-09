@@ -15,7 +15,7 @@ This folder contains the Microsoft migration of the existing Google dashboard an
 - `power-automate/flows.json`: the same wiring as a readable assembly blueprint. This is **not** an importable solution ZIP. Flow IDs, connections, and site registrations must be created in your environment.
 - `power-automate/request.schema.json`: HTTP trigger schema for the station ingress.
 - `power-automate/examples.json`: setup, reconciliation, dashboard and device payload examples.
-- `../include/power_platform.local.example.h`: station configuration template. The real `.local.h` file is git-ignored.
+- `../app/config/secrets.example.h`: station configuration template (`POWER_AUTOMATE_URL` and `POWER_AUTOMATE_DEVICE_TOKEN`). The real `secrets.local.h` file is git-ignored.
 - `PLAN.md`: architecture, scope and acceptance criteria.
 
 ## Connection model
@@ -43,7 +43,7 @@ The workbook contains ordinary visible tables for Items, Roster, Projects, Log, 
 | Retry after lost response | Stable request IDs; persisted receipts and replayable workbook journal |
 | Google identity and editor list | Replaced by Microsoft sign-in, page permissions and separate web-role-protected flows |
 | Drive folder auto-linking | Replaced by dashboard photo upload; Drive URLs do not migrate automatically |
-| Firmware upload/PIN/OTA rollout | Explicitly unavailable. Current `src/` has no OTA updater; use USB firmware deployment |
+| Firmware upload/PIN/OTA rollout | Explicitly unavailable. Firmware currently deploys over USB (dual OTA partition slots are reserved in `firmware/bess/partitions.csv`) |
 | Remote photo downloading on ESP32 | Endpoint/metadata provided; current firmware has no downloader. Existing local device photos remain |
 
 The audit uses the trusted flow identity (`Power Pages editor`), not a user-submitted email. It does not claim individual-user attribution. Add a verified server-side contact lookup if your deployment needs individual audit trails.

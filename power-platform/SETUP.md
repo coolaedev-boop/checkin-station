@@ -71,13 +71,13 @@ Use `power-automate/flows.json` as the assembly specification and `power-automat
 7. Add a failure response configured to run after the child has failed/timed out/been skipped: HTTP **503**, body `{"ok":false,"error":"Service temporarily unavailable","code":"retry"}`. Before the 200 response, add a Condition: if `json(<child result>)?['code']` equals `capacity`, return HTTP **503** instead. The firmware drops a scan when it receives `{ok:false}` with HTTP 200 and keeps it on 5xx, so a full workbook must not answer 200. Other script refusals (a malformed request) stay HTTP 200.
 8. Save and privately copy the full generated HTTP URL, INCLUDING its query string/signature. Do not place this URL in a web file, site setting, screenshot, git file or chat.
 
-## 6. Configure and build the ESP32
+## 6. Configure and build the ESP32-P4
 
-1. Copy `include/power_platform.local.example.h` to `include/power_platform.local.h`. It is ignored by git. Fill `POWER_AUTOMATE_URL`, `POWER_AUTOMATE_DEVICE_TOKEN`, and the actual endpoint's verified ROOT CA PEM (`POWER_AUTOMATE_ROOT_CA`). Keep `STATION_POWER_PLATFORM` set to 1.
-2. Obtain the trusted root CA through the school's trust store/issuer documentation and confirm it matches the actual generated endpoint. Endpoint hosts and chains vary; do not copy an unrelated sample certificate. The Microsoft path intentionally does not use `setInsecure()` and does not follow redirects with credentials.
-3. Build with the existing pinned PlatformIO environment: `pio run -e station`. Flash over USB using the existing project instructions. Do this only after the flow/workbook tests succeed. Wi-Fi and NTP must work before TLS requests can succeed.
-4. The first snapshot and periodic telemetry are POST requests. Snapshot/telemetry intervals are five minutes. Scan events upload immediately when connected; retries retain the same request ID. The existing device code has no OTA downloader or cloud image-fetcher.
-5. Leave the Google files in place through acceptance. Disabling/removing the local header switches future builds back to the previous Google transport. Rollback also requires reconciling any scans recorded in the new system; do not run two authoritative backends indefinitely.
+1. Copy `app/config/secrets.example.h` to `app/config/secrets.local.h`. It is ignored by git. Uncomment and fill `POWER_AUTOMATE_URL` and `POWER_AUTOMATE_DEVICE_TOKEN`.
+2. Verify your endpoint TLS chain and device allowlist match the station's `Device::deviceId()`. The firmware validates TLS certificates using ESP-IDF's certificate bundle and does not follow redirects with credentials.
+3. Build and flash with `./firmware/build.sh bess <rev3_x|rev1_3> flash` (the retired ESP32-S3 PlatformIO build is archived on `legacy/esp32-s3`). Do this only after the flow/workbook tests succeed. Wi-Fi and SNTP must work before TLS requests can succeed.
+4. The first snapshot and periodic telemetry are POST requests. Snapshot/telemetry intervals are five minutes. Scan events upload immediately when connected; retries retain the same request ID (backed by LittleFS `/data/pending.jsonl`).
+5. Leave the Google fallback settings (`SCRIPT_URL` / `API_TOKEN`) or remove `POWER_AUTOMATE_URL` if you ever need to switch future builds back to the Google Apps Script transport. Rollback also requires reconciling any scans recorded in the new system; do not run two authoritative backends indefinitely.
 
 ## 7. Migrate the data and test before cutover
 

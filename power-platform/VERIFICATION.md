@@ -1,3 +1,5 @@
+> **Note:** The Nov 2026 PlatformIO / `src/Cloud.cpp` / `include/power_platform.local.h` entries below were run on the retired ESP32-S3 station (now archived on branch `legacy/esp32-s3`, tag `s3-final`). The active ESP32-P4 firmware uses `firmware/bess/main/Cloud.cpp` and `app/config/secrets.local.h`.
+
 # Local verification — 2026-11-12
 
 ## Passed
